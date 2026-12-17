@@ -3331,31 +3331,16 @@ fun SettingsScreen(
             }
 
             SettingsSearchTarget(searchTargetRegistry, *SEARCH_TARGET_OVERLAY_TEXT) {
-                Text(
-                    stringResource(R.string.settings_overlay_font_scale_label, overlayFontScale),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                Slider(
-                    value = overlayFontScale.toFloat(),
-                    onValueChange = {
-                        overlayFontScale = it.roundToInt()
-                            .coerceIn(1, 100)
-                        textSize = com.gameocr.app.data.overlayTranslationFontSizeSp(overlayFontScale).toFloat()
+                OverlayScaleSliders(
+                    overlayFontScale = overlayFontScale,
+                    overlayBoxScale = overlayBoxScale,
+                    onFontScaleChange = { scale ->
+                        overlayFontScale = scale
+                        textSize = com.gameocr.app.data.overlayTranslationFontSizeSp(scale).toFloat()
                     },
-                    valueRange = 1f..100f,
-                    steps = 98,
-                )
-                Text(
-                    stringResource(R.string.settings_overlay_box_scale_label, overlayBoxScale),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                Slider(
-                    value = overlayBoxScale.toFloat(),
-                    onValueChange = {
-                        overlayBoxScale = it.roundToInt().coerceIn(1, 100)
+                    onBoxScaleChange = { scale ->
+                        overlayBoxScale = scale
                     },
-                    valueRange = 1f..100f,
-                    steps = 98,
                 )
                 Text(
                     stringResource(R.string.settings_overlay_font_label),
@@ -3779,6 +3764,288 @@ fun SettingsScreen(
         }
         pendingFloatingSearchTarget = null
     }
+    // TTS section is kept in its own composable lambda so the main LazyColumn
+    // closure captures far fewer values and stays within Android's register limits.
+    val ttsSectionContent: @Composable () -> Unit = {
+                SettingsSearchTarget(searchTargetRegistry, *SEARCH_TARGET_TTS) {
+                    SectionCard(title = stringResource(R.string.settings_section_tts)) {
+                        TtsSettings(
+                            enabled = ttsEnabled,
+                            onEnabledChange = { ttsEnabled = it },
+                            readTarget = ttsReadTarget,
+                            onReadTargetChange = { ttsReadTarget = it },
+                            blockedWords = ttsBlockedWords,
+                            onBlockedWordsChange = { ttsBlockedWords = it },
+                            bubbleDelaySeconds = ttsBubbleDelaySec,
+                            onBubbleDelaySecondsChange = { ttsBubbleDelaySec = it },
+                            provider = ttsProvider,
+                            onProviderChange = { nextProvider ->
+                                if (shouldResetTtsTestFeedback(ttsProvider, nextProvider)) {
+                                    ttsTestGeneration++
+                                    viewModel.stopTts()
+                                    ttsProvider = nextProvider
+                                    ttsTestRunning = false
+                                    ttsTestMessage = null
+                                    ttsTestSuccess = false
+                                }
+                            },
+                            voice = ttsVoice,
+                            onVoiceChange = { ttsVoice = it },
+                            systemVoices = systemTtsVoices,
+                            systemVoicesLoading = systemTtsVoicesLoading,
+                            systemVoicesError = systemTtsVoicesError,
+                            onRefreshSystemVoices = { systemTtsVoiceRefreshRequest++ },
+                            testText = ttsTestText,
+                            previewLanguageTag = targetLang,
+                            onTestTextChange = {
+                                ttsTestText = it
+                                ttsTestMessage = null
+                            },
+                            testRunning = ttsTestRunning,
+                            testMessage = ttsTestMessage,
+                            testSuccess = ttsTestSuccess,
+                            onTest = { text ->
+                                val draftSettings = buildSnapshot()
+                                val generation = ttsTestGeneration + 1
+                                ttsTestGeneration = generation
+                                ttsTestRunning = true
+                                ttsTestMessage = null
+                                scope.launch {
+                                    try {
+                                        viewModel.testTts(text, draftSettings)
+                                        if (generation == ttsTestGeneration) {
+                                            ttsTestSuccess = true
+                                            ttsTestMessage = context.getString(
+                                                R.string.settings_tts_test_success
+                                            )
+                                        }
+                                    } catch (error: CancellationException) {
+                                        throw error
+                                    } catch (error: Throwable) {
+                                        if (generation == ttsTestGeneration) {
+                                            ttsTestSuccess = false
+                                            ttsTestMessage = context.ttsFailureMessage(error)
+                                        }
+                                    } finally {
+                                        if (generation == ttsTestGeneration) {
+                                            ttsTestRunning = false
+                                        }
+                                    }
+                                }
+                            },
+                            emotion = ttsEmotion,
+                            onEmotionChange = { ttsEmotion = it },
+                            speed = ttsSpeed,
+                            onSpeedChange = { ttsSpeed = it },
+                            pitch = ttsPitch,
+                            onPitchChange = { ttsPitch = it },
+                            gainDb = ttsGainDb,
+                            onGainDbChange = { ttsGainDb = it },
+                            httpBaseUrl = ttsHttpBaseUrl,
+                            onHttpBaseUrlChange = { ttsHttpBaseUrl = it },
+                            httpBearerToken = ttsHttpBearerToken,
+                            onHttpBearerTokenChange = { ttsHttpBearerToken = it },
+                            httpResponseMode = ttsHttpResponseMode,
+                            onHttpResponseModeChange = { ttsHttpResponseMode = it },
+                            volcengineResource = ttsVolcengineResource,
+                            onVolcengineResourceChange = { ttsVolcengineResource = it },
+                            volcengineBaseUrl = ttsVolcengineBaseUrl,
+                            onVolcengineBaseUrlChange = { ttsVolcengineBaseUrl = it },
+                            volcengineApiKey = ttsVolcengineApiKey,
+                            onVolcengineApiKeyChange = { ttsVolcengineApiKey = it },
+                            volcengineSpeaker = ttsVolcengineSpeaker,
+                            onVolcengineSpeakerChange = { ttsVolcengineSpeaker = it },
+                            volcengineModel = ttsVolcengineModel,
+                            onVolcengineModelChange = { ttsVolcengineModel = it },
+                            volcengineContext = ttsVolcengineContext,
+                            onVolcengineContextChange = { ttsVolcengineContext = it },
+                            volcenginePitch = ttsVolcenginePitch,
+                            onVolcenginePitchChange = { ttsVolcenginePitch = it },
+                            volcengineToneFidelity = ttsVolcengineToneFidelity,
+                            onVolcengineToneFidelityChange = { ttsVolcengineToneFidelity = it },
+                            miniMaxModel = ttsMiniMaxModel,
+                            onMiniMaxModelChange = { ttsMiniMaxModel = it },
+                            miniMaxBaseUrl = ttsMiniMaxBaseUrl,
+                            onMiniMaxBaseUrlChange = { ttsMiniMaxBaseUrl = it },
+                            miniMaxApiKey = ttsMiniMaxApiKey,
+                            onMiniMaxApiKeyChange = { ttsMiniMaxApiKey = it },
+                            miniMaxVoice = ttsMiniMaxVoice,
+                            onMiniMaxVoiceChange = { ttsMiniMaxVoice = it },
+                            onLoadMiniMaxManagedVoices = viewModel::loadMiniMaxManagedVoices,
+                            onCloneMiniMaxVoice = viewModel::cloneMiniMaxVoice,
+                            onDesignMiniMaxVoice = viewModel::designMiniMaxVoice,
+                            onPlayMiniMaxTrialAudio = { audioHex ->
+                                viewModel.playMiniMaxTrialAudio(audioHex, ttsGainDb)
+                            },
+                            onGenerateMiniMaxVoiceDescription = { draft ->
+                                viewModel.generateMiniMaxVoiceDescription(
+                                    draft = draft,
+                                    settings = buildSnapshot(),
+                                    outputLanguageTag = context.resources.configuration.locales[0]
+                                        .toLanguageTag(),
+                                )
+                            },
+                            onPreviewMiniMaxVoice = { voiceId, previewText ->
+                                viewModel.testTts(
+                                    previewText,
+                                    buildSnapshot().copy(
+                                        ttsEnabled = true,
+                                        ttsProvider = TtsProvider.MINIMAX,
+                                        ttsMiniMaxVoice = voiceId,
+                                    ),
+                                )
+                            },
+                            onDeleteMiniMaxVoice = viewModel::deleteMiniMaxVoice,
+                            miniMaxEmotion = ttsMiniMaxEmotion,
+                            onMiniMaxEmotionChange = { ttsMiniMaxEmotion = it },
+                            miniMaxSpeed = ttsMiniMaxSpeed,
+                            onMiniMaxSpeedChange = { ttsMiniMaxSpeed = it },
+                            miniMaxPitch = ttsMiniMaxPitch,
+                            onMiniMaxPitchChange = { ttsMiniMaxPitch = it },
+                            mimoModel = ttsMimoModel,
+                            onMimoModelChange = { ttsMimoModel = it },
+                            mimoBaseUrl = ttsMimoBaseUrl,
+                            onMimoBaseUrlChange = { ttsMimoBaseUrl = it },
+                            mimoApiKey = ttsMimoApiKey,
+                            onMimoApiKeyChange = { ttsMimoApiKey = it },
+                            mimoVoice = ttsMimoVoice,
+                            onMimoVoiceChange = { ttsMimoVoice = it },
+                            mimoInstruction = ttsMimoInstruction,
+                            onMimoInstructionChange = {
+                                ttsMimoInstruction = it
+                                ttsMimoPresetStyleMessage = null
+                            },
+                            mimoVoiceDesignPrompt = ttsMimoVoiceDesignPrompt,
+                            onMimoVoiceDesignPromptChange = {
+                                ttsMimoVoiceDesignPrompt = it
+                                ttsMimoVoiceDesignMessage = null
+                            },
+                            mimoVoiceCloneInstruction = ttsMimoVoiceCloneInstruction,
+                            onMimoVoiceCloneInstructionChange = {
+                                ttsMimoVoiceCloneInstruction = it
+                                ttsMimoCloneStyleMessage = null
+                            },
+                            mimoStyleGenerating = when (ttsMimoModel) {
+                                MimoTtsModel.PRESET -> ttsMimoPresetStyleGenerating
+                                MimoTtsModel.VOICE_CLONE -> ttsMimoCloneStyleGenerating
+                                MimoTtsModel.VOICE_DESIGN -> false
+                            },
+                            mimoStyleMessage = when (ttsMimoModel) {
+                                MimoTtsModel.PRESET -> ttsMimoPresetStyleMessage
+                                MimoTtsModel.VOICE_CLONE -> ttsMimoCloneStyleMessage
+                                MimoTtsModel.VOICE_DESIGN -> null
+                            },
+                            onPolishMimoStyle = { model, draft ->
+                                if (model != MimoTtsModel.VOICE_DESIGN) {
+                                    if (draft.isBlank()) {
+                                        val message = context.getString(
+                                            R.string.settings_tts_mimo_style_instruction_required
+                                        )
+                                        when (model) {
+                                            MimoTtsModel.PRESET -> ttsMimoPresetStyleMessage = message
+                                            MimoTtsModel.VOICE_CLONE -> ttsMimoCloneStyleMessage = message
+                                            MimoTtsModel.VOICE_DESIGN -> Unit
+                                        }
+                                    } else {
+                                        val draftSettings = buildSnapshot()
+                                        val outputLanguageTag =
+                                            context.resources.configuration.locales[0].toLanguageTag()
+                                        when (model) {
+                                            MimoTtsModel.PRESET -> {
+                                                ttsMimoPresetStyleGenerating = true
+                                                ttsMimoPresetStyleMessage = null
+                                            }
+                                            MimoTtsModel.VOICE_CLONE -> {
+                                                ttsMimoCloneStyleGenerating = true
+                                                ttsMimoCloneStyleMessage = null
+                                            }
+                                            MimoTtsModel.VOICE_DESIGN -> Unit
+                                        }
+                                        scope.launch {
+                                            try {
+                                                val polished = viewModel.polishMimoStyleInstruction(
+                                                    draft = draft,
+                                                    settings = draftSettings,
+                                                    outputLanguageTag = outputLanguageTag,
+                                                )
+                                                when (model) {
+                                                    MimoTtsModel.PRESET -> ttsMimoInstruction = polished
+                                                    MimoTtsModel.VOICE_CLONE -> {
+                                                        ttsMimoVoiceCloneInstruction = polished
+                                                    }
+                                                    MimoTtsModel.VOICE_DESIGN -> Unit
+                                                }
+                                            } catch (error: CancellationException) {
+                                                throw error
+                                            } catch (error: Throwable) {
+                                                val message = context.getString(
+                                                    R.string.settings_tts_mimo_style_polish_error,
+                                                    error.message ?: error.javaClass.simpleName,
+                                                )
+                                                when (model) {
+                                                    MimoTtsModel.PRESET -> {
+                                                        ttsMimoPresetStyleMessage = message
+                                                    }
+                                                    MimoTtsModel.VOICE_CLONE -> {
+                                                        ttsMimoCloneStyleMessage = message
+                                                    }
+                                                    MimoTtsModel.VOICE_DESIGN -> Unit
+                                                }
+                                            } finally {
+                                                when (model) {
+                                                    MimoTtsModel.PRESET -> {
+                                                        ttsMimoPresetStyleGenerating = false
+                                                    }
+                                                    MimoTtsModel.VOICE_CLONE -> {
+                                                        ttsMimoCloneStyleGenerating = false
+                                                    }
+                                                    MimoTtsModel.VOICE_DESIGN -> Unit
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            mimoVoiceDesignGenerating = ttsMimoVoiceDesignGenerating,
+                            mimoVoiceDesignMessage = ttsMimoVoiceDesignMessage,
+                            onGenerateMimoVoiceDesign = { draft ->
+                                if (draft.isBlank()) {
+                                    ttsMimoVoiceDesignMessage = context.getString(
+                                        R.string.settings_tts_mimo_voice_description_required
+                                    )
+                                    return@TtsSettings
+                                }
+                                val draftSettings = buildSnapshot()
+                                val outputLanguageTag = context.resources.configuration.locales[0]
+                                    .toLanguageTag()
+                                ttsMimoVoiceDesignGenerating = true
+                                ttsMimoVoiceDesignMessage = null
+                                scope.launch {
+                                    try {
+                                        ttsMimoVoiceDesignPrompt = viewModel.generateMimoVoiceDesign(
+                                            draft = draft,
+                                            settings = draftSettings,
+                                            outputLanguageTag = outputLanguageTag,
+                                        )
+                                    } catch (error: CancellationException) {
+                                        throw error
+                                    } catch (error: Throwable) {
+                                        ttsMimoVoiceDesignMessage = context.getString(
+                                            R.string.settings_tts_mimo_ai_generate_error,
+                                            error.message ?: error.javaClass.simpleName,
+                                        )
+                                    } finally {
+                                        ttsMimoVoiceDesignGenerating = false
+                                    }
+                                }
+                            },
+                            mimoVoiceSampleUri = ttsMimoVoiceSampleUri,
+                            onMimoVoiceSampleUriChange = { ttsMimoVoiceSampleUri = it },
+                        )
+                    }
+                }
+    }
+
     floatingSettingsPage?.let { page ->
         FloatingSettingsDetail(page, snackbarHostState, closeFloatingSettings) {
             when (page) {
@@ -4817,283 +5084,7 @@ fun SettingsScreen(
             }
 
             item(key = SectionKeys.TTS) {
-                SettingsSearchTarget(searchTargetRegistry, *SEARCH_TARGET_TTS) {
-                    SectionCard(title = stringResource(R.string.settings_section_tts)) {
-                        TtsSettings(
-                            enabled = ttsEnabled,
-                            onEnabledChange = { ttsEnabled = it },
-                            readTarget = ttsReadTarget,
-                            onReadTargetChange = { ttsReadTarget = it },
-                            blockedWords = ttsBlockedWords,
-                            onBlockedWordsChange = { ttsBlockedWords = it },
-                            bubbleDelaySeconds = ttsBubbleDelaySec,
-                            onBubbleDelaySecondsChange = { ttsBubbleDelaySec = it },
-                            provider = ttsProvider,
-                            onProviderChange = { nextProvider ->
-                                if (shouldResetTtsTestFeedback(ttsProvider, nextProvider)) {
-                                    ttsTestGeneration++
-                                    viewModel.stopTts()
-                                    ttsProvider = nextProvider
-                                    ttsTestRunning = false
-                                    ttsTestMessage = null
-                                    ttsTestSuccess = false
-                                }
-                            },
-                            voice = ttsVoice,
-                            onVoiceChange = { ttsVoice = it },
-                            systemVoices = systemTtsVoices,
-                            systemVoicesLoading = systemTtsVoicesLoading,
-                            systemVoicesError = systemTtsVoicesError,
-                            onRefreshSystemVoices = { systemTtsVoiceRefreshRequest++ },
-                            testText = ttsTestText,
-                            previewLanguageTag = targetLang,
-                            onTestTextChange = {
-                                ttsTestText = it
-                                ttsTestMessage = null
-                            },
-                            testRunning = ttsTestRunning,
-                            testMessage = ttsTestMessage,
-                            testSuccess = ttsTestSuccess,
-                            onTest = { text ->
-                                val draftSettings = buildSnapshot()
-                                val generation = ttsTestGeneration + 1
-                                ttsTestGeneration = generation
-                                ttsTestRunning = true
-                                ttsTestMessage = null
-                                scope.launch {
-                                    try {
-                                        viewModel.testTts(text, draftSettings)
-                                        if (generation == ttsTestGeneration) {
-                                            ttsTestSuccess = true
-                                            ttsTestMessage = context.getString(
-                                                R.string.settings_tts_test_success
-                                            )
-                                        }
-                                    } catch (error: CancellationException) {
-                                        throw error
-                                    } catch (error: Throwable) {
-                                        if (generation == ttsTestGeneration) {
-                                            ttsTestSuccess = false
-                                            ttsTestMessage = context.ttsFailureMessage(error)
-                                        }
-                                    } finally {
-                                        if (generation == ttsTestGeneration) {
-                                            ttsTestRunning = false
-                                        }
-                                    }
-                                }
-                            },
-                            emotion = ttsEmotion,
-                            onEmotionChange = { ttsEmotion = it },
-                            speed = ttsSpeed,
-                            onSpeedChange = { ttsSpeed = it },
-                            pitch = ttsPitch,
-                            onPitchChange = { ttsPitch = it },
-                            gainDb = ttsGainDb,
-                            onGainDbChange = { ttsGainDb = it },
-                            httpBaseUrl = ttsHttpBaseUrl,
-                            onHttpBaseUrlChange = { ttsHttpBaseUrl = it },
-                            httpBearerToken = ttsHttpBearerToken,
-                            onHttpBearerTokenChange = { ttsHttpBearerToken = it },
-                            httpResponseMode = ttsHttpResponseMode,
-                            onHttpResponseModeChange = { ttsHttpResponseMode = it },
-                            volcengineResource = ttsVolcengineResource,
-                            onVolcengineResourceChange = { ttsVolcengineResource = it },
-                            volcengineBaseUrl = ttsVolcengineBaseUrl,
-                            onVolcengineBaseUrlChange = { ttsVolcengineBaseUrl = it },
-                            volcengineApiKey = ttsVolcengineApiKey,
-                            onVolcengineApiKeyChange = { ttsVolcengineApiKey = it },
-                            volcengineSpeaker = ttsVolcengineSpeaker,
-                            onVolcengineSpeakerChange = { ttsVolcengineSpeaker = it },
-                            volcengineModel = ttsVolcengineModel,
-                            onVolcengineModelChange = { ttsVolcengineModel = it },
-                            volcengineContext = ttsVolcengineContext,
-                            onVolcengineContextChange = { ttsVolcengineContext = it },
-                            volcenginePitch = ttsVolcenginePitch,
-                            onVolcenginePitchChange = { ttsVolcenginePitch = it },
-                            volcengineToneFidelity = ttsVolcengineToneFidelity,
-                            onVolcengineToneFidelityChange = { ttsVolcengineToneFidelity = it },
-                            miniMaxModel = ttsMiniMaxModel,
-                            onMiniMaxModelChange = { ttsMiniMaxModel = it },
-                            miniMaxBaseUrl = ttsMiniMaxBaseUrl,
-                            onMiniMaxBaseUrlChange = { ttsMiniMaxBaseUrl = it },
-                            miniMaxApiKey = ttsMiniMaxApiKey,
-                            onMiniMaxApiKeyChange = { ttsMiniMaxApiKey = it },
-                            miniMaxVoice = ttsMiniMaxVoice,
-                            onMiniMaxVoiceChange = { ttsMiniMaxVoice = it },
-                            onLoadMiniMaxManagedVoices = viewModel::loadMiniMaxManagedVoices,
-                            onCloneMiniMaxVoice = viewModel::cloneMiniMaxVoice,
-                            onDesignMiniMaxVoice = viewModel::designMiniMaxVoice,
-                            onPlayMiniMaxTrialAudio = { audioHex ->
-                                viewModel.playMiniMaxTrialAudio(audioHex, ttsGainDb)
-                            },
-                            onGenerateMiniMaxVoiceDescription = { draft ->
-                                viewModel.generateMiniMaxVoiceDescription(
-                                    draft = draft,
-                                    settings = buildSnapshot(),
-                                    outputLanguageTag = context.resources.configuration.locales[0]
-                                        .toLanguageTag(),
-                                )
-                            },
-                            onPreviewMiniMaxVoice = { voiceId, previewText ->
-                                viewModel.testTts(
-                                    previewText,
-                                    buildSnapshot().copy(
-                                        ttsEnabled = true,
-                                        ttsProvider = TtsProvider.MINIMAX,
-                                        ttsMiniMaxVoice = voiceId,
-                                    ),
-                                )
-                            },
-                            onDeleteMiniMaxVoice = viewModel::deleteMiniMaxVoice,
-                            miniMaxEmotion = ttsMiniMaxEmotion,
-                            onMiniMaxEmotionChange = { ttsMiniMaxEmotion = it },
-                            miniMaxSpeed = ttsMiniMaxSpeed,
-                            onMiniMaxSpeedChange = { ttsMiniMaxSpeed = it },
-                            miniMaxPitch = ttsMiniMaxPitch,
-                            onMiniMaxPitchChange = { ttsMiniMaxPitch = it },
-                            mimoModel = ttsMimoModel,
-                            onMimoModelChange = { ttsMimoModel = it },
-                            mimoBaseUrl = ttsMimoBaseUrl,
-                            onMimoBaseUrlChange = { ttsMimoBaseUrl = it },
-                            mimoApiKey = ttsMimoApiKey,
-                            onMimoApiKeyChange = { ttsMimoApiKey = it },
-                            mimoVoice = ttsMimoVoice,
-                            onMimoVoiceChange = { ttsMimoVoice = it },
-                            mimoInstruction = ttsMimoInstruction,
-                            onMimoInstructionChange = {
-                                ttsMimoInstruction = it
-                                ttsMimoPresetStyleMessage = null
-                            },
-                            mimoVoiceDesignPrompt = ttsMimoVoiceDesignPrompt,
-                            onMimoVoiceDesignPromptChange = {
-                                ttsMimoVoiceDesignPrompt = it
-                                ttsMimoVoiceDesignMessage = null
-                            },
-                            mimoVoiceCloneInstruction = ttsMimoVoiceCloneInstruction,
-                            onMimoVoiceCloneInstructionChange = {
-                                ttsMimoVoiceCloneInstruction = it
-                                ttsMimoCloneStyleMessage = null
-                            },
-                            mimoStyleGenerating = when (ttsMimoModel) {
-                                MimoTtsModel.PRESET -> ttsMimoPresetStyleGenerating
-                                MimoTtsModel.VOICE_CLONE -> ttsMimoCloneStyleGenerating
-                                MimoTtsModel.VOICE_DESIGN -> false
-                            },
-                            mimoStyleMessage = when (ttsMimoModel) {
-                                MimoTtsModel.PRESET -> ttsMimoPresetStyleMessage
-                                MimoTtsModel.VOICE_CLONE -> ttsMimoCloneStyleMessage
-                                MimoTtsModel.VOICE_DESIGN -> null
-                            },
-                            onPolishMimoStyle = { model, draft ->
-                                if (model != MimoTtsModel.VOICE_DESIGN) {
-                                    if (draft.isBlank()) {
-                                        val message = context.getString(
-                                            R.string.settings_tts_mimo_style_instruction_required
-                                        )
-                                        when (model) {
-                                            MimoTtsModel.PRESET -> ttsMimoPresetStyleMessage = message
-                                            MimoTtsModel.VOICE_CLONE -> ttsMimoCloneStyleMessage = message
-                                            MimoTtsModel.VOICE_DESIGN -> Unit
-                                        }
-                                    } else {
-                                        val draftSettings = buildSnapshot()
-                                        val outputLanguageTag =
-                                            context.resources.configuration.locales[0].toLanguageTag()
-                                        when (model) {
-                                            MimoTtsModel.PRESET -> {
-                                                ttsMimoPresetStyleGenerating = true
-                                                ttsMimoPresetStyleMessage = null
-                                            }
-                                            MimoTtsModel.VOICE_CLONE -> {
-                                                ttsMimoCloneStyleGenerating = true
-                                                ttsMimoCloneStyleMessage = null
-                                            }
-                                            MimoTtsModel.VOICE_DESIGN -> Unit
-                                        }
-                                        scope.launch {
-                                            try {
-                                                val polished = viewModel.polishMimoStyleInstruction(
-                                                    draft = draft,
-                                                    settings = draftSettings,
-                                                    outputLanguageTag = outputLanguageTag,
-                                                )
-                                                when (model) {
-                                                    MimoTtsModel.PRESET -> ttsMimoInstruction = polished
-                                                    MimoTtsModel.VOICE_CLONE -> {
-                                                        ttsMimoVoiceCloneInstruction = polished
-                                                    }
-                                                    MimoTtsModel.VOICE_DESIGN -> Unit
-                                                }
-                                            } catch (error: CancellationException) {
-                                                throw error
-                                            } catch (error: Throwable) {
-                                                val message = context.getString(
-                                                    R.string.settings_tts_mimo_style_polish_error,
-                                                    error.message ?: error.javaClass.simpleName,
-                                                )
-                                                when (model) {
-                                                    MimoTtsModel.PRESET -> {
-                                                        ttsMimoPresetStyleMessage = message
-                                                    }
-                                                    MimoTtsModel.VOICE_CLONE -> {
-                                                        ttsMimoCloneStyleMessage = message
-                                                    }
-                                                    MimoTtsModel.VOICE_DESIGN -> Unit
-                                                }
-                                            } finally {
-                                                when (model) {
-                                                    MimoTtsModel.PRESET -> {
-                                                        ttsMimoPresetStyleGenerating = false
-                                                    }
-                                                    MimoTtsModel.VOICE_CLONE -> {
-                                                        ttsMimoCloneStyleGenerating = false
-                                                    }
-                                                    MimoTtsModel.VOICE_DESIGN -> Unit
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                            mimoVoiceDesignGenerating = ttsMimoVoiceDesignGenerating,
-                            mimoVoiceDesignMessage = ttsMimoVoiceDesignMessage,
-                            onGenerateMimoVoiceDesign = { draft ->
-                                if (draft.isBlank()) {
-                                    ttsMimoVoiceDesignMessage = context.getString(
-                                        R.string.settings_tts_mimo_voice_description_required
-                                    )
-                                    return@TtsSettings
-                                }
-                                val draftSettings = buildSnapshot()
-                                val outputLanguageTag = context.resources.configuration.locales[0]
-                                    .toLanguageTag()
-                                ttsMimoVoiceDesignGenerating = true
-                                ttsMimoVoiceDesignMessage = null
-                                scope.launch {
-                                    try {
-                                        ttsMimoVoiceDesignPrompt = viewModel.generateMimoVoiceDesign(
-                                            draft = draft,
-                                            settings = draftSettings,
-                                            outputLanguageTag = outputLanguageTag,
-                                        )
-                                    } catch (error: CancellationException) {
-                                        throw error
-                                    } catch (error: Throwable) {
-                                        ttsMimoVoiceDesignMessage = context.getString(
-                                            R.string.settings_tts_mimo_ai_generate_error,
-                                            error.message ?: error.javaClass.simpleName,
-                                        )
-                                    } finally {
-                                        ttsMimoVoiceDesignGenerating = false
-                                    }
-                                }
-                            },
-                            mimoVoiceSampleUri = ttsMimoVoiceSampleUri,
-                            onMimoVoiceSampleUriChange = { ttsMimoVoiceSampleUri = it },
-                        )
-                    }
-                }
+                ttsSectionContent()
             }
 
             item(key = SectionKeys.OCR) {
@@ -6943,6 +6934,79 @@ private fun ttsProviderLabelRes(provider: TtsProvider): Int = when (provider) {
     TtsProvider.MIMO -> R.string.settings_tts_provider_mimo
 }
 
+@Composable
+private fun TtsBlockedWordsField(
+    blockedWords: String,
+    onBlockedWordsChange: (String) -> Unit,
+) {
+    Text(
+        stringResource(R.string.settings_tts_blocked_words_label),
+        style = MaterialTheme.typography.labelLarge,
+    )
+    OutlinedTextField(
+        value = blockedWords,
+        onValueChange = onBlockedWordsChange,
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        placeholder = { Text(stringResource(R.string.settings_tts_blocked_words_hint)) },
+    )
+}
+
+@Composable
+private fun TtsBubbleDelaySlider(
+    bubbleDelaySeconds: Float,
+    onBubbleDelaySecondsChange: (Float) -> Unit,
+) {
+    Text(
+        stringResource(
+            R.string.settings_tts_bubble_delay_label,
+            String.format(java.util.Locale.US, "%.1f", bubbleDelaySeconds),
+        ),
+        style = MaterialTheme.typography.labelLarge,
+    )
+    Slider(
+        value = bubbleDelaySeconds,
+        onValueChange = {
+            onBubbleDelaySecondsChange((it * 2f).roundToInt() / 2f)
+        },
+        valueRange = 0f..10f,
+        steps = 19,
+    )
+}
+
+@Composable
+private fun OverlayScaleSliders(
+    overlayFontScale: Int,
+    overlayBoxScale: Int,
+    onFontScaleChange: (Int) -> Unit,
+    onBoxScaleChange: (Int) -> Unit,
+) {
+    Text(
+        stringResource(R.string.settings_overlay_font_scale_label, overlayFontScale),
+        style = MaterialTheme.typography.labelLarge,
+    )
+    Slider(
+        value = overlayFontScale.toFloat(),
+        onValueChange = { value ->
+            onFontScaleChange(value.roundToInt().coerceIn(1, 100))
+        },
+        valueRange = 1f..100f,
+        steps = 98,
+    )
+    Text(
+        stringResource(R.string.settings_overlay_box_scale_label, overlayBoxScale),
+        style = MaterialTheme.typography.labelLarge,
+    )
+    Slider(
+        value = overlayBoxScale.toFloat(),
+        onValueChange = { value ->
+            onBoxScaleChange(value.roundToInt().coerceIn(1, 100))
+        },
+        valueRange = 1f..100f,
+        steps = 98,
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun TtsSettings(
@@ -7068,31 +7132,13 @@ private fun TtsSettings(
                 label = { Text(stringResource(R.string.settings_tts_read_source)) },
             )
         }
-        Text(
-            stringResource(R.string.settings_tts_blocked_words_label),
-            style = MaterialTheme.typography.labelLarge,
+        TtsBlockedWordsField(
+            blockedWords = blockedWords,
+            onBlockedWordsChange = onBlockedWordsChange,
         )
-        OutlinedTextField(
-            value = blockedWords,
-            onValueChange = onBlockedWordsChange,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = { Text(stringResource(R.string.settings_tts_blocked_words_hint)) },
-        )
-        Text(
-            stringResource(
-                R.string.settings_tts_bubble_delay_label,
-                String.format(java.util.Locale.US, "%.1f", bubbleDelaySeconds),
-            ),
-            style = MaterialTheme.typography.labelLarge,
-        )
-        Slider(
-            value = bubbleDelaySeconds,
-            onValueChange = {
-                onBubbleDelaySecondsChange((it * 2f).roundToInt() / 2f)
-            },
-            valueRange = 0f..10f,
-            steps = 19,
+        TtsBubbleDelaySlider(
+            bubbleDelaySeconds = bubbleDelaySeconds,
+            onBubbleDelaySecondsChange = onBubbleDelaySecondsChange,
         )
         val mimoVoiceSampleLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocument()
