@@ -105,8 +105,10 @@ class DraggableOverlayWindow(
 
     /** Bubble size scale 1..100 controls the smallest/largest resize bounds of the floating box. */
     fun applyBoxScale(scale: Int) {
-        minWindowWidthDp = com.gameocr.app.data.overlayBoxMinWidthDp(scale).coerceAtLeast(48)
-        minWindowHeightDp = com.gameocr.app.data.overlayBoxMinHeightDp(scale).coerceAtLeast(40)
+        runCatching {
+            minWindowWidthDp = com.gameocr.app.data.overlayBoxMinWidthDp(scale).coerceAtLeast(48)
+            minWindowHeightDp = com.gameocr.app.data.overlayBoxMinHeightDp(scale).coerceAtLeast(40)
+        }
     }
 
     private val overlayType: Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -42,39 +42,41 @@ class AutoTtsReader @Inject constructor(
         settings: Settings,
         loopMode: Boolean,
     ) {
-        if (!settings.ttsEnabled) return
-        val readSource = settings.ttsReadTarget == TtsReadTarget.SOURCE
-        val texts = items.mapNotNull { (source, translation) ->
-            val raw = if (readSource) source else translation
-            filterTtsBlockedWords(raw, settings.ttsBlockedWords).takeIf { it.isNotBlank() }
-        }
-        if (texts.isEmpty()) return
-        val signature = ttsTextSignature(texts)
-        if (loopMode && signature == lastLoopSignature) return
-        if (loopMode) lastLoopSignature = signature
-        val requestGeneration = ++generation
-        job?.cancel()
-        job = scope.launch {
-            texts.forEachIndexed { index, text ->
-                if (!isActive || generation != requestGeneration) return@launch
-                val playbackId = "auto-tts-$requestGeneration-$index"
-                try {
-                    if (readSource) {
-                        ttsEngine.speakSource(text, settings, playbackId)
-                    } else {
-                        ttsEngine.speak(text, settings, playbackId)
+        runCatching {
+            if (!settings.ttsEnabled) return
+            val readSource = settings.ttsReadTarget == TtsReadTarget.SOURCE
+            val texts = items.mapNotNull { (source, translation) ->
+                val raw = if (readSource) source else translation
+                filterTtsBlockedWords(raw, settings.ttsBlockedWords).takeIf { it.isNotBlank() }
+            }
+            if (texts.isEmpty()) return
+            val signature = ttsTextSignature(texts)
+            if (loopMode && signature == lastLoopSignature) return
+            if (loopMode) lastLoopSignature = signature
+            val requestGeneration = ++generation
+            job?.cancel()
+            job = scope.launch {
+                texts.forEachIndexed { index, text ->
+                    if (!isActive || generation != requestGeneration) return@launch
+                    val playbackId = "auto-tts-$requestGeneration-$index"
+                    try {
+                        if (readSource) {
+                            ttsEngine.speakSource(text, settings, playbackId)
+                        } else {
+                            ttsEngine.speak(text, settings, playbackId)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Throwable) {
+                        Timber.w(error, "Automatic TTS failed")
                     }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Throwable) {
-                    Timber.w(error, "Automatic TTS failed")
-                }
-                awaitPlaybackIdle()
-                if (index < texts.lastIndex && settings.ttsBubbleDelayMs > 0) {
-                    delay(settings.ttsBubbleDelayMs.toLong())
+                    awaitPlaybackIdle()
+                    if (index < texts.lastIndex && settings.ttsBubbleDelayMs > 0) {
+                        delay(settings.ttsBubbleDelayMs.toLong())
+                    }
                 }
             }
-        }
+        }.onFailure { Timber.w(it, "Automatic TTS request failed") }
     }
 
     fun resetLoopDedup() {
@@ -89,8 +91,10 @@ class AutoTtsReader @Inject constructor(
     }
 
     private suspend fun awaitPlaybackIdle() {
-        withTimeoutOrNull(MAX_UTTERANCE_WAIT_MS) {
-            ttsEngine.playbackState.first { it.phase == TtsPlaybackPhase.IDLE }
+        runCatching {
+            withTimeoutOrNull(MAX_UTTERANCE_WAIT_MS) {
+                ttsEngine.playbackState.first { it.phase == TtsPlaybackPhase.IDLE }
+            }
         }
     }
 

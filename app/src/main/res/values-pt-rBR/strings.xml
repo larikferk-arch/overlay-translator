@@ -1502,7 +1502,7 @@
     <string name="menu_next_page">Próxima página</string>
     <string name="floating_tour_progress">Passeio de bola flutuante%1$d /%2$d</string>
     <string name="floating_tour_main_title">Pressione longamente a bola flutuante azul</string>
-    <string name="floating_tour_main_body">Pressione e segure a bola destacada por cerca de um segundo até que o menu do arco seja aberto. Não toque - o tour continua somente após um toque longo. Após o passeio, toque em “0” e arraste e mova a bola.</string>
+    <string name="floating_tour_main_body">Pressione e segure a bola destacada por cerca de um segundo até que o menu do arco seja aberto. Não toque: o guia continua somente após um toque longo real. Depois do guia, um toque executa %1$s e arrastar move a bola.</string>
     <string name="floating_tour_hold_cue">MANTENHA 1 SEGUNDO</string>
     <string name="floating_tour_skip">Pular passeio</string>
     <string name="floating_tour_skip_confirm_progress">Passeio de bola flutuante</string>

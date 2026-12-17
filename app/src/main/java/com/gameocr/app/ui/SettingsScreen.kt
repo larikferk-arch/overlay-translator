@@ -1143,9 +1143,9 @@ fun SettingsScreen(
         preUpscale = s.preprocess.upscale2x
         preInvert = s.preprocess.invert
         preBinarize = s.preprocess.binarize
-        overlayFontScale = s.overlayFontScale
-        overlayBoxScale = s.overlayBoxScale
-        textSize = com.gameocr.app.data.overlayTranslationFontSizeSp(s.overlayFontScale).toFloat()
+        overlayFontScale = com.gameocr.app.data.normalizedOverlayScale(s.overlayFontScale)
+        overlayBoxScale = com.gameocr.app.data.normalizedOverlayScale(s.overlayBoxScale)
+        textSize = com.gameocr.app.data.overlayTranslationFontSizeSp(overlayFontScale).toFloat()
         overlayTextStyle = s.overlayTextStyle.normalized()
         alpha = s.overlayAlpha
         overlayFontFileName = s.overlayFontFileName
@@ -2939,9 +2939,9 @@ fun SettingsScreen(
             niuTransAppId = s.niuTransAppId
             niuTransTermLibraryId = s.niuTransTermLibraryId
             niuTransMemoryLibraryId = s.niuTransMemoryLibraryId
-            overlayFontScale = s.overlayFontScale
-            overlayBoxScale = s.overlayBoxScale
-            textSize = com.gameocr.app.data.overlayTranslationFontSizeSp(s.overlayFontScale).toFloat()
+            overlayFontScale = com.gameocr.app.data.normalizedOverlayScale(s.overlayFontScale)
+            overlayBoxScale = com.gameocr.app.data.normalizedOverlayScale(s.overlayBoxScale)
+            textSize = com.gameocr.app.data.overlayTranslationFontSizeSp(overlayFontScale).toFloat()
             overlayTextStyle = s.overlayTextStyle.normalized()
             alpha = s.overlayAlpha
             overlayFontFileName = s.overlayFontFileName
@@ -2973,7 +2973,7 @@ fun SettingsScreen(
             ttsProvider = s.ttsProvider
             ttsReadTarget = s.ttsReadTarget
             ttsBlockedWords = s.ttsBlockedWords
-            ttsBubbleDelaySec = s.ttsBubbleDelayMs / 1000f
+            ttsBubbleDelaySec = (s.ttsBubbleDelayMs / 1000f).coerceIn(0f, 10f)
             ttsVoice = s.ttsVoice
             ttsEmotion = s.ttsEmotion
             ttsSpeed = s.ttsSpeed

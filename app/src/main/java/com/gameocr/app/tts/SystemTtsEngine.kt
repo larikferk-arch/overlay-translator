@@ -58,13 +58,15 @@ class SystemTtsEngine @Inject constructor(
 
     private val progressListener = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String) {
-            markSessionStarted(utteranceId)?.let { current ->
-                Timber.i(
-                    "System TTS started token=%d attempt=%d",
-                    current.token,
-                    current.startAttempt,
-                )
-                playbackCoordinator.transition(current.token, TtsPlaybackPhase.PLAYING)
+            runCatching {
+                markSessionStarted(utteranceId)?.let { current ->
+                    Timber.i(
+                        "System TTS started token=%d attempt=%d",
+                        current.token,
+                        current.startAttempt,
+                    )
+                    playbackCoordinator.transition(current.token, TtsPlaybackPhase.PLAYING)
+                }
             }
         }
 
@@ -74,15 +76,17 @@ class SystemTtsEngine @Inject constructor(
             end: Int,
             frame: Int,
         ) {
-            synchronized(sessionLock) {
-                val current = session ?: return
-                if (current.utteranceId != utteranceId) return
-                session = current.copy(
-                    lastRangeStart = systemTtsResumeOffset(
-                        current.fullText,
-                        current.startOffset + start,
-                    ),
-                )
+            runCatching {
+                synchronized(sessionLock) {
+                    val current = session ?: return
+                    if (current.utteranceId != utteranceId) return
+                    session = current.copy(
+                        lastRangeStart = systemTtsResumeOffset(
+                            current.fullText,
+                            current.startOffset + start,
+                        ),
+                    )
+                }
             }
         }
 
@@ -100,14 +104,16 @@ class SystemTtsEngine @Inject constructor(
         }
 
         override fun onStop(utteranceId: String, interrupted: Boolean) {
-            val current = activeSession(utteranceId) ?: return
-            if (
-                playbackCoordinator.state.value.token == current.token &&
-                playbackCoordinator.state.value.phase == TtsPlaybackPhase.PAUSED
-            ) {
-                return
+            runCatching {
+                val current = activeSession(utteranceId) ?: return
+                if (
+                    playbackCoordinator.state.value.token == current.token &&
+                    playbackCoordinator.state.value.phase == TtsPlaybackPhase.PAUSED
+                ) {
+                    return
+                }
+                handleTerminalCallback(utteranceId, "stopped")
             }
-            handleTerminalCallback(utteranceId, "stopped")
         }
     }
 
@@ -162,71 +168,80 @@ class SystemTtsEngine @Inject constructor(
     }
 
     fun pause() {
-        val token = synchronized(sessionLock) {
-            val current = session ?: return
-            if (playbackCoordinator.state.value.token != current.token) return
-            session = current.copy(
-                utteranceId = null,
-                lastRangeStart = systemTtsResumeOffset(current.fullText, current.lastRangeStart),
-            )
-            current.token
+        runCatching {
+            val token = synchronized(sessionLock) {
+                val current = session ?: return
+                if (playbackCoordinator.state.value.token != current.token) return
+                session = current.copy(
+                    utteranceId = null,
+                    lastRangeStart = systemTtsResumeOffset(current.fullText, current.lastRangeStart),
+                )
+                current.token
+            }
+            if (!playbackCoordinator.transition(token, TtsPlaybackPhase.PAUSED)) return
+            runOnMain { runCatching { tts?.stop() } }
         }
-        if (!playbackCoordinator.transition(token, TtsPlaybackPhase.PAUSED)) return
-        runOnMain { runCatching { tts?.stop() } }
     }
 
     fun resume() {
-        val current = synchronized(sessionLock) { session } ?: return
-        val state = playbackCoordinator.state.value
-        if (state.token != current.token || state.phase != TtsPlaybackPhase.PAUSED) return
-        if (!playbackCoordinator.transition(current.token, TtsPlaybackPhase.LOADING)) return
-        runOnMain {
-            val engine = tts ?: return@runOnMain
-            val ready = synchronized(sessionLock) {
-                session?.takeIf { it.token == current.token }?.configured == true
+        runCatching {
+            val current = synchronized(sessionLock) { session } ?: return
+            val state = playbackCoordinator.state.value
+            if (state.token != current.token || state.phase != TtsPlaybackPhase.PAUSED) return
+            if (!playbackCoordinator.transition(current.token, TtsPlaybackPhase.LOADING)) return
+            runOnMain {
+                val engine = tts ?: return@runOnMain
+                val ready = synchronized(sessionLock) {
+                    session?.takeIf { it.token == current.token }?.configured == true
+                }
+                if (ready) startRemainingOnMain(engine, current.token)
             }
-            if (ready) startRemainingOnMain(engine, current.token)
         }
     }
 
     fun stop() {
-        val token = synchronized(sessionLock) {
-            val currentToken = session?.token
-            session = null
-            currentToken
+        runCatching {
+            val token = synchronized(sessionLock) {
+                val currentToken = session?.token
+                session = null
+                currentToken
+            }
+            token?.let(playbackCoordinator::finish)
         }
-        token?.let(playbackCoordinator::finish)
         runOnMain { runCatching { tts?.stop() } }
     }
 
     private fun configureEngine(engine: TextToSpeech, settings: Settings) {
         val languageTag = settings.targetLang.takeUnless { it == Languages.AUTO.code }
             ?: Locale.getDefault().toLanguageTag()
-        val languageResult = engine.setLanguage(Locale.forLanguageTag(languageTag))
+        val languageResult = runCatching { engine.setLanguage(Locale.forLanguageTag(languageTag)) }
+            .getOrDefault(TextToSpeech.SUCCESS)
         if (
             languageResult == TextToSpeech.LANG_MISSING_DATA ||
             languageResult == TextToSpeech.LANG_NOT_SUPPORTED
         ) {
             throw SystemTtsLanguageUnavailableException(languageTag, Languages.nameOf(appContext, languageTag))
         }
-        val requestedVoiceName = selectSystemTtsVoiceForLanguage(
-            voices = engine.voices.orEmpty().map { voice ->
-                SystemTtsVoiceOption(
-                    name = voice.name,
-                    localeTag = voice.locale.toLanguageTag(),
-                    networkConnectionRequired = voice.isNetworkConnectionRequired,
-                )
-            },
-            requested = settings.ttsVoice,
-            languageTag = languageTag,
-        )
-        requestedVoiceName?.let { name ->
-            engine.voices.orEmpty().firstOrNull { it.name == name }?.let { voice ->
-                engine.voice = voice
+        runCatching {
+            val requestedVoiceName = selectSystemTtsVoiceForLanguage(
+                voices = engine.voices.orEmpty().map { voice ->
+                    SystemTtsVoiceOption(
+                        name = voice.name,
+                        localeTag = voice.locale.toLanguageTag(),
+                        networkConnectionRequired = voice.isNetworkConnectionRequired,
+                    )
+                },
+                requested = settings.ttsVoice,
+                languageTag = languageTag,
+            )
+            requestedVoiceName?.let { name ->
+                engine.voices.orEmpty().firstOrNull { it.name == name }?.let { voice ->
+                    engine.voice = voice
+                }
             }
         }
-        engine.setSpeechRate(ttsSpeechRate(settings.ttsSpeed))
-        engine.setPitch(ttsPitch(settings.ttsPitch))
+        runCatching { engine.setSpeechRate(ttsSpeechRate(settings.ttsSpeed)) }
+        runCatching { engine.setPitch(ttsPitch(settings.ttsPitch)) }
     }
 
     private fun startRemainingOnMain(engine: TextToSpeech, token: Long): Int {
@@ -432,7 +447,9 @@ class SystemTtsEngine @Inject constructor(
         synchronized(sessionLock) { session?.token == token }
 
     private fun runOnMain(action: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper()) action() else mainHandler.post(action)
+        runCatching {
+            if (Looper.myLooper() == Looper.getMainLooper()) action() else mainHandler.post(action)
+        }
     }
 
     private suspend fun ensureEngineReady(): TextToSpeech {
@@ -440,16 +457,26 @@ class SystemTtsEngine @Inject constructor(
         return initMutex.withLock {
             tts?.let { return@withLock it }
             withContext(Dispatchers.Main.immediate) {
-                val ready = CompletableDeferred<Int>()
-                val engine = TextToSpeech(appContext) { status -> ready.complete(status) }
-                val status = withTimeoutOrNull(5_000L) { ready.await() } ?: TextToSpeech.ERROR
-                if (status != TextToSpeech.SUCCESS) {
-                    runCatching { engine.shutdown() }
-                    throw RuntimeException("System TTS init failed: status=$status")
+                var created: TextToSpeech? = null
+                try {
+                    val ready = CompletableDeferred<Int>()
+                    created = TextToSpeech(appContext) { status ->
+                        runCatching { ready.complete(status) }
+                    }
+                    val status = withTimeoutOrNull(5_000L) { ready.await() } ?: TextToSpeech.ERROR
+                    val engine = created
+                    if (status != TextToSpeech.SUCCESS || engine == null) {
+                        runCatching { engine?.shutdown() }
+                        throw RuntimeException("System TTS init failed: status=$status")
+                    }
+                    runCatching { engine.setOnUtteranceProgressListener(progressListener) }
+                    tts = engine
+                    engine
+                } catch (error: Throwable) {
+                    runCatching { created?.shutdown() }
+                    if (error is RuntimeException) throw error
+                    throw RuntimeException("System TTS init failed", error)
                 }
-                engine.setOnUtteranceProgressListener(progressListener)
-                tts = engine
-                engine
             }
         }
     }

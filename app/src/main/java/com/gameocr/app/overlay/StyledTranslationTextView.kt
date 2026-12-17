@@ -99,7 +99,9 @@ class StyledTranslationTextView(context: Context) : TextView(context) {
     override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
         super.onTextChanged(text, start, lengthBefore, lengthAfter)
         // TextView may call this during construction, before a glyph target has been configured.
-        if (sourceGlyphHeightPx > 0f) updateAdaptiveGlyphRange(text ?: "")
+        if (sourceGlyphHeightPx > 0f) {
+            runCatching { updateAdaptiveGlyphRange(text ?: "") }
+        }
     }
 
     private fun updateAdaptiveGlyphRange(value: CharSequence) {
@@ -130,6 +132,10 @@ class StyledTranslationTextView(context: Context) : TextView(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        runCatching { adjustMeasuredText(widthMeasureSpec, heightMeasureSpec) }
+    }
+
+    private fun adjustMeasuredText(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         if (!adaptiveTextFitEnabled) {
             fitStrictBoundsIfNeeded(widthMeasureSpec, heightMeasureSpec)
             return
@@ -165,8 +171,10 @@ class StyledTranslationTextView(context: Context) : TextView(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        clipBounds = android.graphics.Rect(0, 0, w, h)
-        if (sourceGlyphHeightPx > 0f && w != oldw) updateAdaptiveGlyphRange(text)
+        runCatching { clipBounds = android.graphics.Rect(0, 0, w, h) }
+        if (sourceGlyphHeightPx > 0f && w != oldw) {
+            runCatching { updateAdaptiveGlyphRange(text) }
+        }
     }
 
     /** Shrinks the font until every glyph fits inside the measured bubble without leaking out. */
@@ -196,7 +204,8 @@ class StyledTranslationTextView(context: Context) : TextView(context) {
             return
         }
         val minPx = 4
-        val fit = adaptiveLargestFittingTextSizePx(minPx, currentPx) { fits(it) }
+        val fit = runCatching { adaptiveLargestFittingTextSizePx(minPx, currentPx) { fits(it) } }
+            .getOrNull() ?: return
         if (fit.sizePx != lastStrictFitSizePx || textSize != fit.sizePx.toFloat()) {
             lastStrictFitSizePx = fit.sizePx
             setTextSize(TypedValue.COMPLEX_UNIT_PX, fit.sizePx.toFloat())

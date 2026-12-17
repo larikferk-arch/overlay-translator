@@ -519,12 +519,14 @@ class TranslationCardOverlay(
             text = translation ?: if (loading) context.getString(R.string.word_card_loading) else ""
             visibility = if (text.isBlank()) View.GONE else View.VISIBLE
             setTextColor(fgColor)
-            setTextSize(
-                TypedValue.COMPLEX_UNIT_SP,
-                com.gameocr.app.data.overlayTranslationFontSizeSp(settings.overlayFontScale).toFloat(),
-            )
-            applyOverlayTextStyle(settings.overlayTextStyle, settingsTypeface(settings))
-            val boxPad = (com.gameocr.app.data.overlayBoxPaddingDp(settings.overlayBoxScale) * density).toInt()
+            val cardFontSp = runCatching {
+                com.gameocr.app.data.overlayTranslationFontSizeSp(settings.overlayFontScale)
+            }.getOrDefault(14)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, cardFontSp.toFloat())
+            runCatching { applyOverlayTextStyle(settings.overlayTextStyle, settingsTypeface(settings)) }
+            val boxPad = runCatching {
+                (com.gameocr.app.data.overlayBoxPaddingDp(settings.overlayBoxScale) * density).toInt()
+            }.getOrDefault((6 * density).toInt())
             setPadding(boxPad, boxPad / 2, boxPad, boxPad)
             setLineSpacing(2f, 1.1f)
             strictBoundsFitEnabled = true

@@ -57,7 +57,8 @@ class MainActivity : ComponentActivity() {
      * 重写在 [onCreate] 之前就被调用，确保整个 Activity 生命周期内 Resources 用对的 locale。
      */
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(AppLocalePrefs.wrap(newBase))
+        val wrapped = runCatching { AppLocalePrefs.wrap(newBase) }.getOrDefault(newBase)
+        super.attachBaseContext(wrapped)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,7 +69,9 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             // 主题模式：从 prefs 初始化；切换后通过 CompositionLocal 透传到 GameOcrTheme，
             // 无需重建 Activity 即可瞬时生效。
-            var themeMode by remember { mutableIntStateOf(ThemeModePrefs.read(context)) }
+            var themeMode by remember {
+                mutableIntStateOf(runCatching { ThemeModePrefs.read(context) }.getOrDefault(0))
+            }
             val controller = ThemeModeController(
                 mode = themeMode,
                 setMode = { newMode ->

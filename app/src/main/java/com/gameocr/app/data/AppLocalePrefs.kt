@@ -31,7 +31,7 @@ object AppLocalePrefs {
         private var lastTag: String? = null
         private var lastConfig: Configuration? = null
         private var localized: Context = base
-        override fun getResources(): Resources {
+        override fun getResources(): Resources = runCatching {
             val tag = read(base)
             val config = base.resources.configuration
             if (tag != lastTag || config != lastConfig) {
@@ -39,8 +39,8 @@ object AppLocalePrefs {
                 lastTag = tag
                 lastConfig = Configuration(config)
             }
-            return localized.resources
-        }
+            localized.resources
+        }.getOrElse { base.resources }
         override fun getAssets() = resources.assets
     }
 
@@ -71,31 +71,38 @@ object AppLocalePrefs {
         if (view.isAttachedToWindow) prefs.registerOnSharedPreferenceChangeListener(listener)
     }
 
-    fun read(context: Context): String = context
-        .getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        .getString(KEY_TAG, "")
-        ?.takeIf { it.isNotBlank() }
-        ?: DEFAULT_TAG
+    fun read(context: Context): String = runCatching {
+        context
+            .getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getString(KEY_TAG, "")
+            ?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_TAG
+    }.getOrDefault(DEFAULT_TAG)
 
     fun write(context: Context, tag: String) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_TAG, tag.trim())
-            .apply()
+        runCatching {
+            context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_TAG, tag.trim())
+                .apply()
+        }
     }
 
     /**
      * 用持久化的 locale 包装一个 Context（通常是 Activity 的 baseContext）。
      * 空 tag 时原样返回（跟随系统）。
      */
-    fun wrap(base: Context): Context {
+    fun wrap(base: Context): Context = runCatching {
         val tag = read(base).ifBlank { DEFAULT_TAG }
-        val locale = Locale.forLanguageTag(tag)
-        Locale.setDefault(locale)
+        val locale = runCatching { Locale.forLanguageTag(tag) }
+            .getOrNull()
+            ?.takeIf { it.language.isNotBlank() }
+            ?: Locale.forLanguageTag(DEFAULT_TAG)
+        runCatching { Locale.setDefault(locale) }
         val cfg = Configuration(base.resources.configuration).apply {
             setLocale(locale)
             setLayoutDirection(locale)
         }
-        return base.createConfigurationContext(cfg)
-    }
+        base.createConfigurationContext(cfg) ?: base
+    }.getOrDefault(base)
 }
