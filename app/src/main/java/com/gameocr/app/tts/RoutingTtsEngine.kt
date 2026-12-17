@@ -43,7 +43,8 @@ class RoutingTtsEngine @Inject constructor(
 
     private suspend fun speakWithLanguage(text: String, settings: Settings, playbackId: String, sourceEvidence: List<TtsLanguageEvidence>?) {
         if (!settings.ttsEnabled) return
-        val normalized = normalizedTtsTextOrNull(text) ?: return
+        val filtered = filterTtsBlockedWords(text, settings.ttsBlockedWords)
+        val normalized = normalizedTtsTextOrNull(filtered) ?: return
         stop()
         val backend = if (settings.ttsProvider == TtsProvider.SYSTEM) {
             TtsPlaybackBackend.SYSTEM

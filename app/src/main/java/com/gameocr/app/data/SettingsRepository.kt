@@ -83,6 +83,8 @@ class SettingsRepository internal constructor(
         val OcrRedBoxShowTranslation = booleanPreferencesKey("ocr_red_box_show_translation")
         val OverlayStyleMode = stringPreferencesKey("overlay_style_mode")
         val TextSize = intPreferencesKey("overlay_text_size")
+        val OverlayFontScale = intPreferencesKey("overlay_font_scale")
+        val OverlayBoxScale = intPreferencesKey("overlay_box_scale")
         val OverlayTextStyle = stringPreferencesKey("overlay_text_style_json")
         val Alpha = floatPreferencesKey("overlay_alpha")
         val OverlayFontFileName = stringPreferencesKey("overlay_font_file_name")
@@ -102,6 +104,9 @@ class SettingsRepository internal constructor(
         val LegacyRetryEmptyTranslation = booleanPreferencesKey("retry_empty_translation")
         val TtsEnabled = booleanPreferencesKey("tts_enabled")
         val TtsProvider = stringPreferencesKey("tts_provider")
+        val TtsReadTarget = stringPreferencesKey("tts_read_target")
+        val TtsBlockedWords = stringPreferencesKey("tts_blocked_words")
+        val TtsBubbleDelayMs = intPreferencesKey("tts_bubble_delay_ms")
         val TtsVoice = stringPreferencesKey("tts_voice")
         val TtsEmotion = stringPreferencesKey("tts_emotion")
         val TtsSpeed = floatPreferencesKey("tts_speed")
@@ -906,6 +911,8 @@ class SettingsRepository internal constructor(
             prefs[Keys.OcrRedBoxShowTranslation] = next.ocrRedBoxShowTranslation
             prefs[Keys.OverlayStyleMode] = next.overlayStyleMode.name
             prefs[Keys.TextSize] = next.overlayTextSizeSp
+            prefs[Keys.OverlayFontScale] = normalizedOverlayScale(next.overlayFontScale)
+            prefs[Keys.OverlayBoxScale] = normalizedOverlayScale(next.overlayBoxScale)
             prefs[Keys.OverlayTextStyle] = json.encodeToString(next.overlayTextStyle.normalized())
             prefs[Keys.Alpha] = next.overlayAlpha
             prefs[Keys.OverlayFontFileName] = next.overlayFontFileName
@@ -928,6 +935,9 @@ class SettingsRepository internal constructor(
             prefs.remove(Keys.LegacyRetryEmptyTranslation)
             prefs[Keys.TtsEnabled] = next.ttsEnabled
             prefs[Keys.TtsProvider] = next.ttsProvider.name
+            prefs[Keys.TtsReadTarget] = next.ttsReadTarget.name
+            prefs[Keys.TtsBlockedWords] = next.ttsBlockedWords
+            prefs[Keys.TtsBubbleDelayMs] = normalizedTtsBubbleDelayMs(next.ttsBubbleDelayMs)
             prefs[Keys.TtsVoice] = next.ttsVoice
             prefs[Keys.TtsEmotion] = next.ttsEmotion
             prefs[Keys.TtsSpeed] = next.ttsSpeed.coerceIn(0.25f, 4.0f)
@@ -1232,6 +1242,12 @@ class SettingsRepository internal constructor(
                 OverlayStyleMode.valueOf(this[Keys.OverlayStyleMode] ?: "")
             }.getOrDefault(default.overlayStyleMode),
             overlayTextSizeSp = this[Keys.TextSize] ?: default.overlayTextSizeSp,
+            overlayFontScale = normalizedOverlayScale(
+                this[Keys.OverlayFontScale] ?: default.overlayFontScale
+            ),
+            overlayBoxScale = normalizedOverlayScale(
+                this[Keys.OverlayBoxScale] ?: default.overlayBoxScale
+            ),
             overlayTextStyle = this[Keys.OverlayTextStyle]
                 ?.takeIf { it.isNotBlank() }
                 ?.let { raw ->
@@ -1276,6 +1292,13 @@ class SettingsRepository internal constructor(
                 ?: default.retryFailedTranslation,
             ttsEnabled = this[Keys.TtsEnabled] ?: default.ttsEnabled,
             ttsProvider = parseTtsProvider(this[Keys.TtsProvider].orEmpty(), default.ttsProvider),
+            ttsReadTarget = runCatching {
+                TtsReadTarget.valueOf(this[Keys.TtsReadTarget] ?: "")
+            }.getOrDefault(default.ttsReadTarget),
+            ttsBlockedWords = this[Keys.TtsBlockedWords] ?: default.ttsBlockedWords,
+            ttsBubbleDelayMs = normalizedTtsBubbleDelayMs(
+                this[Keys.TtsBubbleDelayMs] ?: default.ttsBubbleDelayMs
+            ),
             ttsVoice = this[Keys.TtsVoice] ?: default.ttsVoice,
             ttsEmotion = this[Keys.TtsEmotion] ?: default.ttsEmotion,
             ttsSpeed = (this[Keys.TtsSpeed] ?: default.ttsSpeed).coerceIn(0.25f, 4.0f),

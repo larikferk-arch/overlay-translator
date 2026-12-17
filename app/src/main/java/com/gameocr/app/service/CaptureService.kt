@@ -188,6 +188,7 @@ import com.gameocr.app.trigger.FocusedInputReadError
 import com.gameocr.app.trigger.FocusedInputReplaceResult
 import com.gameocr.app.trigger.GameOcrAccessibilityService
 import com.gameocr.app.tts.TtsEngine
+import com.gameocr.app.tts.AutoTtsReader
 import com.gameocr.app.util.InferenceTiming
 import com.gameocr.app.util.RuntimePerformanceDiagnostics
 import com.gameocr.app.util.RuntimePerformanceKeyPolicy
@@ -314,6 +315,7 @@ class CaptureService : Service() {
     @Inject lateinit var mangaOcrModelInstaller: MangaOcrModelInstaller
     @Inject lateinit var mangaOcrEngine: MangaOcrEngine
     @Inject lateinit var ttsEngine: TtsEngine
+    @Inject lateinit var autoTtsReader: AutoTtsReader
     @Inject lateinit var asrModelInstaller: AsrModelInstaller
     @Inject internal lateinit var asrHintResolver: com.gameocr.app.asr.AsrHintResolver
     @Inject lateinit var speechPermissionPreparer: com.gameocr.app.asr.SpeechPermissionPreparer
@@ -369,6 +371,7 @@ class CaptureService : Service() {
      */
     private val speechStartGuard = com.gameocr.app.asr.SpeechStartGuard()
     private var speechSessionKey: String? = null
+    private var lastAutoTtsSpeechRecordId: Long = 0L
     private var floatingButton: FloatingButtonManager? = null
     private var overlay: OverlayManager? = null
     private var captureRegionBorder: CaptureRegionBorderOverlay? = null
@@ -950,6 +953,13 @@ class CaptureService : Service() {
                 val translated = translator.translate(ready.sourceText, requestSettings)
                     ?.trim()
                     .orEmpty()
+                if (translated.isNotBlank()) {
+                    autoTtsReader.speakBlocks(
+                        items = listOf(ready.sourceText to translated),
+                        settings = requestSettings,
+                        loopMode = false,
+                    )
+                }
                 if (translated.isBlank()) {
                     logRepository.warn(LogRepository.Category.TRANSLATE, getString(R.string.input_translation_empty_result), elapsedMs = SystemClock.elapsedRealtime() - startedAt)
                     withContext(Dispatchers.Main.immediate) {
@@ -1485,6 +1495,13 @@ class CaptureService : Service() {
                 card.updateWordResult(outcome.wordResult)
                 card.updateTranslation(displayedTranslation, final = true)
             }
+            if (displayedTranslation.isNotBlank()) {
+                autoTtsReader.speakBlocks(
+                    items = listOf(text to displayedTranslation),
+                    settings = settings,
+                    loopMode = false,
+                )
+            }
             if (outcome.translationError != null && outcome.wordResult == null) {
                 val msg = getString(
                     R.string.toast_word_select_translate_failed_format,
@@ -1868,7 +1885,22 @@ class CaptureService : Service() {
             settings = { settingsRepository.get() },
             currentGeneration = { controller.generation },
             metrics = { controller.metrics },
-            render = { records -> mainScope.launch { overlay?.showSpeechRecords(records) } },
+            render = { records ->
+                mainScope.launch {
+                    overlay?.showSpeechRecords(records)
+                    val fresh = records.filter {
+                        it.id > lastAutoTtsSpeechRecordId && it.translation.isNotBlank()
+                    }
+                    if (fresh.isNotEmpty()) {
+                        lastAutoTtsSpeechRecordId = fresh.maxOf { it.id }
+                        autoTtsReader.speakBlocks(
+                            items = fresh.map { it.source to it.translation },
+                            settings = settingsRepository.get(),
+                            loopMode = false,
+                        )
+                    }
+                }
+            },
         ).also { coordinator ->
             scope.launch { coordinator.setMaxRecords(settingsRepository.get().asrMaxDisplayedRecords) }
         }
@@ -2325,6 +2357,7 @@ class CaptureService : Service() {
         resetLegacyLoopCaptureState()
         settledPageAnchor = null
         settledPagePolicy.reset()
+        autoTtsReader.resetLoopDedup()
     }
 
     private fun resetLegacyLoopCaptureState() {
@@ -4389,6 +4422,17 @@ class CaptureService : Service() {
             }
         }
         markLoopResultVisible(diagId)
+        if (settings.ttsEnabled && items.isNotEmpty()) {
+            val ordered = items
+                .sortedWith(
+                    compareBy(
+                        { it.first.boundingBox.top },
+                        { it.first.boundingBox.left },
+                    )
+                )
+                .map { (block, translation) -> block.text to translation }
+            autoTtsReader.speakBlocks(ordered, settings, loopMode)
+        }
     }
 
     private data class PageTranslationPlan(
@@ -4765,6 +4809,7 @@ class CaptureService : Service() {
             showWaitingBlocks(prepared = null, preparedDisplayPatches = null)
             waitingBlocksShown.complete(Unit)
         }
+        // (automatic TTS is fired after every unit reaches its final translation)
         // Written by the erase job once its patches are on screen; read by onFinished after join.
         val preparedDelayedMask =
             java.util.concurrent.atomic.AtomicReference<MangaDelayedMaskDebugSessionManager.Prepared?>()
@@ -4843,6 +4888,11 @@ class CaptureService : Service() {
                 successfulMaskBlockIndices.add(unit.blockIndex)
                 recordTranslatedUnit(unit, translatedText)
             },
+            onTranslationsReady = { items ->
+                if (items.isNotEmpty()) {
+                    autoTtsReader.speakBlocks(items, settings, loopMode)
+                }
+            },
             onFinished = { completed ->
                 // Final patches replace the prepared ones, so preparation must land first.
                 if (completed) {
@@ -4878,6 +4928,7 @@ class CaptureService : Service() {
         ) -> Unit,
         publishFailure: suspend (List<Int>, Throwable) -> Unit,
         onAccepted: (Int, PageTranslationUnit, String) -> Unit = { _, _, _ -> },
+        onTranslationsReady: (List<Pair<String, String>>) -> Unit = {},
         onFinished: suspend (Boolean) -> Unit = {},
     ) {
         val translationUnits = pagePlan.units
@@ -4958,6 +5009,13 @@ class CaptureService : Service() {
                     diagId = diagId,
                 )
                 completed = true
+                if (successfulUnitTranslations.isNotEmpty()) {
+                    onTranslationsReady(
+                        translationUnits.mapIndexedNotNull { index, unit ->
+                            successfulUnitTranslations[index]?.let { unit.sourceText to it }
+                        }
+                    )
+                }
             } finally {
                 onFinished(completed)
                 finishLoopTranslation(diagId, loopSession)
@@ -5536,6 +5594,11 @@ class CaptureService : Service() {
                     }
                 }
             },
+            onTranslationsReady = { items ->
+                if (items.isNotEmpty()) {
+                    autoTtsReader.speakBlocks(items, settings, loopMode)
+                }
+            },
         )
     }
 
@@ -6067,7 +6130,10 @@ class CaptureService : Service() {
         val dockEdgeInsetPx = (settings.floatingButtonDockInsetDp * resources.displayMetrics.density).toInt()
         val adaptiveBlocksEnabled =
             adaptiveOverlayActive(settings.overlayStyleMode, settings.renderMode)
-        val effectiveOverlaySettings = settings.effectiveOverlayRenderSettings()
+        val scaledOverlaySettings = settings.copy(
+            overlayTextSizeSp = com.gameocr.app.data.overlayTranslationFontSizeSp(settings.overlayFontScale),
+        )
+        val effectiveOverlaySettings = scaledOverlaySettings.effectiveOverlayRenderSettings()
         withContext(Dispatchers.Main) {
             captureRegionBorder?.applySettings(settings)
             translationCard?.setSourceWordLookupEnabled(settings.dictionaryTapLookupEnabled)
@@ -6078,6 +6144,8 @@ class CaptureService : Service() {
                     OverlayStyleMode.FIXED
                 }
                 textSizeSp = effectiveOverlaySettings.overlayTextSizeSp
+                overlayFontScale = settings.overlayFontScale
+                overlayBoxScale = settings.overlayBoxScale
                 alpha = effectiveOverlaySettings.overlayAlpha
                 regionOffset = Point(displayOrigin.x, displayOrigin.y)
                 placement = effectiveOverlaySettings.overlayPlacement
@@ -6108,7 +6176,9 @@ class CaptureService : Service() {
                 customBorderStyle = settings.customBorderStyle
                 overlayTypeface = typeface
                 overlayTextStyle = effectiveOverlaySettings.overlayTextStyle.normalized()
-                floatingAppearance = FloatingWindowAppearance.from(settings.floatingWindowRenderSettings())
+                floatingAppearance = FloatingWindowAppearance.from(
+                    scaledOverlaySettings.floatingWindowRenderSettings()
+                )
                 ocrDebugRedBoxActive = DeveloperOcrDebugPolicy.redBoxActive(
                     settings.developerOptionsEnabled,
                     settings.ocrRedBoxModeEnabled,
@@ -6120,7 +6190,7 @@ class CaptureService : Service() {
                     snapshot = performanceDiagnostics.performanceSnapshot.value,
                 )
                 syncFloatingWindowFromSettings(
-                    settings.floatingWindowRenderSettings(),
+                    scaledOverlaySettings.floatingWindowRenderSettings(),
                     syncLockedState = syncFloatingWindowLock,
                 )
             }
@@ -6212,6 +6282,8 @@ class CaptureService : Service() {
         translationBlockCopyOverlay = null
         translationCorrectionOverlay?.dismiss()
         translationCorrectionOverlay = null
+        autoTtsReader.stop()
+        lastAutoTtsSpeechRecordId = 0L
         ttsEngine.stop()
         screenshotter?.release()
         screenshotter = null

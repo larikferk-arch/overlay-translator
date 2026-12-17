@@ -128,6 +128,7 @@ val mangaOcrSpeculative = providers
 android {
     namespace = "com.gameocr.app"
     compileSdk = 35
+    ndkVersion = "26.1.10909125"
 
     defaultConfig {
         applicationId = "com.gameocr.app"

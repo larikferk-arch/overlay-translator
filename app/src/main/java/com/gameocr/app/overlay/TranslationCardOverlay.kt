@@ -519,10 +519,18 @@ class TranslationCardOverlay(
             text = translation ?: if (loading) context.getString(R.string.word_card_loading) else ""
             visibility = if (text.isBlank()) View.GONE else View.VISIBLE
             setTextColor(fgColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(
+                TypedValue.COMPLEX_UNIT_SP,
+                com.gameocr.app.data.overlayTranslationFontSizeSp(settings.overlayFontScale).toFloat(),
+            )
             applyOverlayTextStyle(settings.overlayTextStyle, settingsTypeface(settings))
-            setPadding(0, (4 * density).toInt(), 0, (8 * density).toInt())
+            val boxPad = (com.gameocr.app.data.overlayBoxPaddingDp(settings.overlayBoxScale) * density).toInt()
+            setPadding(boxPad, boxPad / 2, boxPad, boxPad)
             setLineSpacing(2f, 1.1f)
+            strictBoundsFitEnabled = true
+            setSingleLine(false)
+            maxLines = Int.MAX_VALUE
+            ellipsize = null
             setTextIsSelectable(true)
             if (onSpeakTranslation != null || onCorrectTranslation != null) {
                 enableSelectionSpeech(

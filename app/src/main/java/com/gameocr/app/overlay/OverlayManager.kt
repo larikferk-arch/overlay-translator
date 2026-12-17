@@ -38,6 +38,12 @@ import com.gameocr.app.data.OverlayPlacement
 import com.gameocr.app.data.OverlayStyleMode
 import com.gameocr.app.data.OverlayTextStyle
 import com.gameocr.app.data.OverlayTheme
+import com.gameocr.app.data.DEFAULT_OVERLAY_BOX_SCALE
+import com.gameocr.app.data.DEFAULT_OVERLAY_FONT_SCALE
+import com.gameocr.app.data.overlayBoxMinHeightDp
+import com.gameocr.app.data.overlayBoxMinWidthDp
+import com.gameocr.app.data.overlayBoxPaddingDp
+import com.gameocr.app.data.overlayTranslationFontSizeSp
 import com.gameocr.app.data.Settings
 import com.gameocr.app.data.SettingsRepository
 import com.gameocr.app.data.TranslationBlockInteractionMode
@@ -87,6 +93,10 @@ class OverlayManager(
     },
     private val onFloatingWordDetailsRequested: (FloatingWordLookupOutcome) -> Unit = {},
     @Volatile var textSizeSp: Int = 14,
+    /** Translation font scale 1..100 from settings; applies to fixed and adaptive blocks/windows. */
+    @Volatile var overlayFontScale: Int = DEFAULT_OVERLAY_FONT_SCALE,
+    /** Translation bubble size scale 1..100 from settings. */
+    @Volatile var overlayBoxScale: Int = DEFAULT_OVERLAY_BOX_SCALE,
     @Volatile var alpha: Float = 0.85f,
     @Volatile var regionOffset: android.graphics.Point = android.graphics.Point(0, 0),
     @Volatile var placement: OverlayPlacement = OverlayPlacement.BELOW,
@@ -691,6 +701,7 @@ class OverlayManager(
         lastFloatingPairs = pairs.toMutableList()
         lastFloatingStreaming = false
         floatingWindow.applySettings()
+        floatingWindow.applyBoxScale(overlayBoxScale)
         val content = buildFloatingContent(pairs, streaming = false)
         if (floatingWindow.isShown()) {
             floatingWindow.setContent(content)
@@ -722,6 +733,7 @@ class OverlayManager(
         lastFloatingPairs = placeholder.toMutableList()
         lastFloatingStreaming = true
         floatingWindow.applySettings()
+        floatingWindow.applyBoxScale(overlayBoxScale)
         val content = buildFloatingContent(placeholder, streaming = true)
         if (floatingWindow.isShown()) {
             floatingWindow.setContent(content)
@@ -804,6 +816,7 @@ class OverlayManager(
         syncLockedState: Boolean,
     ) {
         floatingWindow.applyFromSettings(settings, syncLockedState)
+        floatingWindow.applyBoxScale(overlayBoxScale)
         // 配色 / 字号 / 内容模式变了 → 重建内容，让用户在 Settings 改完立即看到效果。
         // 不在显示中或者从没渲染过则不动。
         val pairs = lastFloatingPairs ?: return
@@ -848,6 +861,7 @@ class OverlayManager(
         lastFloatingStreaming = false
         floatingSpeechRecordIds = ids
         floatingWindow.applySettings()
+        floatingWindow.applyBoxScale(overlayBoxScale)
         val content = buildFloatingContent(pairs, streaming = false)
         if (floatingWindow.isShown()) {
             floatingWindow.setContent(content)
@@ -940,9 +954,14 @@ class OverlayManager(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, appearance.textSizeSp.toFloat())
             setTextColor(themeFgColor(appearance.theme))
             applyOverlayTextStyle(appearance.textStyle, overlayTypeface)
-            val padH = (16 * density).toInt()
-            val padV = (12 * density).toInt()
+            val boxPad = overlayBoxPaddingDp(overlayBoxScale)
+            val padH = ((boxPad + 6) * density).toInt()
+            val padV = ((boxPad / 2 + 6) * density).toInt()
             setPadding(padH, padV, padH, padV)
+            strictBoundsFitEnabled = true
+            setSingleLine(false)
+            maxLines = Int.MAX_VALUE
+            ellipsize = null
             adaptiveTextLayoutPhase = if (streaming) {
                 AdaptiveTextLayoutPhase.STREAMING
             } else {
@@ -1279,7 +1298,12 @@ class OverlayManager(
             } else {
                 null
             }
-            val blockTextSizeSp = adaptiveStyle?.maxTextSizeSp ?: textSizeSp.toFloat()
+            val adaptiveFontFactor = overlayTranslationFontSizeSp(overlayFontScale) / 14f
+            val blockTextSizeSp = adaptiveStyle?.let { style ->
+                (style.maxTextSizeSp * adaptiveFontFactor).coerceIn(4f, 36f)
+            } ?: textSizeSp.toFloat()
+            val boxPaddingPx = (overlayBoxPaddingDp(overlayBoxScale) * dm.density).toInt()
+            val boxPaddingVerticalPx = boxPaddingPx / 2
             // Only a verified bubble mask may supply more space in the manga pipeline.
             // Ordinary adaptive labels can still expand into free screen space.
             val constrainAdaptiveBounds = adaptiveStyle != null && pixelMaskPatchPipelineEnabled
@@ -1495,8 +1519,8 @@ class OverlayManager(
                         minimumReadableTextSizeRatio = 0f
                         adaptiveTextFitEnabled = true
                         adaptiveBoundsConstrained = constrainAdaptiveBounds
-                        adaptiveMaximumTextSizeSp = ADAPTIVE_MAX_TEXT_SIZE_SP.toFloat()
-                        adaptiveSourceGlyphHeightPx = sourceGlyphHeightPx
+                        adaptiveMaximumTextSizeSp = blockTextSizeSp
+                        adaptiveSourceGlyphHeightPx = sourceGlyphHeightPx * adaptiveFontFactor
                         adaptiveTextLayoutPhase = resolveInitialAdaptiveTextLayoutPhase(
                             text = dst,
                             requestedPhase = if (recognizedSourcePending) {
@@ -1529,11 +1553,7 @@ class OverlayManager(
                     }
                     // 竖排高度由 LayoutParams 固定到原文 box；Drawer 会按 boundsH 自动换列。
                     minimumHeight = verticalHeightPx
-                    if (adaptiveStyle != null) {
-                        setPadding(0, 0, 0, 0)
-                    } else {
-                        setPadding(verticalTextPaddingHorizontalPx, 4, verticalTextPaddingHorizontalPx, 4)
-                    }
+                    setPadding(boxPaddingPx, boxPaddingVerticalPx, boxPaddingPx, boxPaddingVerticalPx)
                 }
             } else {
                 val horizontalRightToLeft = blockOrientation == TextOrientation.HORIZONTAL_RTL
@@ -1574,6 +1594,7 @@ class OverlayManager(
                         if(constrainAdaptiveBounds) gravity = Gravity.CENTER
                         adaptiveTextFitEnabled = true
                         adaptiveBoundsConstrained = constrainAdaptiveBounds
+                        adaptiveMaxTextSizePx = (blockTextSizeSp * dm.scaledDensity).roundToInt().coerceAtLeast(1)
                         adaptiveTextLayoutPhase = resolveInitialAdaptiveTextLayoutPhase(
                             text = dst,
                             requestedPhase = if (recognizedSourcePending) {
@@ -1583,7 +1604,7 @@ class OverlayManager(
                             },
                         )
                         configureAdaptiveGlyphHeight(
-                            sourceGlyphHeightPx,
+                            sourceGlyphHeightPx * adaptiveFontFactor,
                             (logicalH / sourceGlyphHeightPx).roundToInt().coerceAtLeast(1),
                         )
                         onAdaptiveTextLayoutResolved = { snapshot ->
@@ -1651,13 +1672,18 @@ class OverlayManager(
                     } else {
                         minOf(collisionMaxW, screenW - baseLeft - 8).coerceAtLeast(120)
                     }
-                    if (adaptiveStyle != null) {
-                        setPadding(0, 0, 0, 0)
-                    } else if (placement == OverlayPlacement.OVERLAP) {
+                    setPadding(boxPaddingPx, boxPaddingVerticalPx, boxPaddingPx, boxPaddingVerticalPx)
+                    if (overlayBoxScale >= 100) {
+                        minWidth = maxOf(logicalW, (overlayBoxMinWidthDp(overlayBoxScale) * dm.density).toInt())
+                        minHeight = maxOf(logicalH, (overlayBoxMinHeightDp(overlayBoxScale) * dm.density).toInt())
+                    } else if (adaptiveStyle == null && placement == OverlayPlacement.OVERLAP) {
                         minWidth = logicalW
                         minHeight = logicalH
-                        setPadding(8, 4, 8, 4)
                     }
+                    strictBoundsFitEnabled = true
+                    setSingleLine(false)
+                    maxLines = Int.MAX_VALUE
+                    ellipsize = null
                 }
             }
             if (presentationRotation != 0) {

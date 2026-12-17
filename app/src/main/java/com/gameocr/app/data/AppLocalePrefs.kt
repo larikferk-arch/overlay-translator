@@ -23,6 +23,8 @@ import java.util.Locale
 object AppLocalePrefs {
     private const val FILE = "locale_prefs"
     private const val KEY_TAG = "tag"
+    /** The app opens in Brazilian Portuguese regardless of the Android system language. */
+    const val DEFAULT_TAG = "pt-BR"
 
     /** Long-lived overlay contexts resolve the current app language, not their creation-time language. */
     fun live(base: Context): Context = object : ContextWrapper(base) {
@@ -71,7 +73,9 @@ object AppLocalePrefs {
 
     fun read(context: Context): String = context
         .getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        .getString(KEY_TAG, "") ?: ""
+        .getString(KEY_TAG, "")
+        ?.takeIf { it.isNotBlank() }
+        ?: DEFAULT_TAG
 
     fun write(context: Context, tag: String) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -85,8 +89,7 @@ object AppLocalePrefs {
      * 空 tag 时原样返回（跟随系统）。
      */
     fun wrap(base: Context): Context {
-        val tag = read(base)
-        if (tag.isBlank()) return base
+        val tag = read(base).ifBlank { DEFAULT_TAG }
         val locale = Locale.forLanguageTag(tag)
         Locale.setDefault(locale)
         val cfg = Configuration(base.resources.configuration).apply {

@@ -100,6 +100,14 @@ class DraggableOverlayWindow(
     @Volatile var initialY: Int = -1
     @Volatile var widthDp: Int = 320
     @Volatile var heightDp: Int = 180
+    @Volatile private var minWindowWidthDp: Int = MIN_WIDTH_DP
+    @Volatile private var minWindowHeightDp: Int = MIN_HEIGHT_DP
+
+    /** Bubble size scale 1..100 controls the smallest/largest resize bounds of the floating box. */
+    fun applyBoxScale(scale: Int) {
+        minWindowWidthDp = com.gameocr.app.data.overlayBoxMinWidthDp(scale).coerceAtLeast(48)
+        minWindowHeightDp = com.gameocr.app.data.overlayBoxMinHeightDp(scale).coerceAtLeast(40)
+    }
 
     private val overlayType: Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -161,12 +169,12 @@ class DraggableOverlayWindow(
         val density = context.resources.displayMetrics.density
         val (screenW, screenH) = currentScreenSize()
         val fittedSize = constrainOverlayWindowSize(
-            requestedWidthPx = (widthDp.coerceAtLeast(MIN_WIDTH_DP) * density).roundToInt(),
-            requestedHeightPx = (heightDp.coerceAtLeast(MIN_HEIGHT_DP) * density).roundToInt(),
+            requestedWidthPx = (widthDp.coerceAtLeast(minWindowWidthDp) * density).roundToInt(),
+            requestedHeightPx = (heightDp.coerceAtLeast(minWindowHeightDp) * density).roundToInt(),
             screenWidthPx = screenW,
             screenHeightPx = screenH,
-            minimumWidthPx = (MIN_WIDTH_DP * density).roundToInt(),
-            minimumHeightPx = (MIN_HEIGHT_DP * density).roundToInt(),
+            minimumWidthPx = (minWindowWidthDp * density).roundToInt(),
+            minimumHeightPx = (minWindowHeightDp * density).roundToInt(),
         )
         val w = fittedSize.widthPx
         val h = fittedSize.heightPx
@@ -231,12 +239,12 @@ class DraggableOverlayWindow(
         val ratioY = params.y.toFloat() / oldH
         val density = context.resources.displayMetrics.density
         val fittedSize = constrainOverlayWindowSize(
-            requestedWidthPx = (widthDp.coerceAtLeast(MIN_WIDTH_DP) * density).roundToInt(),
-            requestedHeightPx = (heightDp.coerceAtLeast(MIN_HEIGHT_DP) * density).roundToInt(),
+            requestedWidthPx = (widthDp.coerceAtLeast(minWindowWidthDp) * density).roundToInt(),
+            requestedHeightPx = (heightDp.coerceAtLeast(minWindowHeightDp) * density).roundToInt(),
             screenWidthPx = newScreenW,
             screenHeightPx = newScreenH,
-            minimumWidthPx = (MIN_WIDTH_DP * density).roundToInt(),
-            minimumHeightPx = (MIN_HEIGHT_DP * density).roundToInt(),
+            minimumWidthPx = (minWindowWidthDp * density).roundToInt(),
+            minimumHeightPx = (minWindowHeightDp * density).roundToInt(),
         )
         val w = fittedSize.widthPx
         val h = fittedSize.heightPx
@@ -952,8 +960,8 @@ class DraggableOverlayWindow(
                     val dx = (ev.rawX - startTouchX).toInt()
                     val dy = (ev.rawY - startTouchY).toInt()
                     val (screenW, screenH) = currentScreenSize()
-                    val minW = (MIN_WIDTH_DP * density).roundToInt()
-                    val minH = (MIN_HEIGHT_DP * density).roundToInt()
+                    val minW = (minWindowWidthDp * density).roundToInt()
+                    val minH = (minWindowHeightDp * density).roundToInt()
                     val maxW = (screenW - params.x).coerceAtLeast(minW)
                     val maxH = (screenH - params.y).coerceAtLeast(minH)
                     params.width = (startW + dx).coerceIn(minW, maxW)
@@ -1224,8 +1232,8 @@ class DraggableOverlayWindow(
         borderStyle = s.customBorderStyle
         initialX = s.floatingWindowX
         initialY = s.floatingWindowY
-        widthDp = s.floatingWindowWidthDp.coerceAtLeast(MIN_WIDTH_DP)
-        heightDp = s.floatingWindowHeightDp.coerceAtLeast(MIN_HEIGHT_DP)
+        widthDp = s.floatingWindowWidthDp.coerceAtLeast(minWindowWidthDp)
+        heightDp = s.floatingWindowHeightDp.coerceAtLeast(minWindowHeightDp)
         val lockDecision = resolveFloatingWindowLockSync(
             currentLocked = locked,
             settingsLocked = s.floatingWindowLocked,

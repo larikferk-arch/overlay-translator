@@ -16,6 +16,7 @@ import com.gameocr.app.overlay.floatingWordDetailsContent
 import com.gameocr.app.overlay.floatingWordPreviewContent
 import com.gameocr.app.overlay.TranslationCardOverlay
 import com.gameocr.app.overlay.TtsPlaybackAction
+import com.gameocr.app.tts.AutoTtsReader
 import com.gameocr.app.tts.TtsEngine
 import com.gameocr.app.tts.ttsFailureMessage
 import dagger.hilt.android.AndroidEntryPoint
@@ -50,6 +51,7 @@ class ProcessTextTranslateActivity : ComponentActivity() {
     @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var logRepository: LogRepository
     @Inject lateinit var ttsEngine: TtsEngine
+    @Inject lateinit var autoTtsReader: AutoTtsReader
     @Inject lateinit var offlineDictionaryRepository: OfflineDictionaryRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -307,6 +309,11 @@ class ProcessTextTranslateActivity : ComponentActivity() {
                     text,
                     presentation.translation,
                     elapsedMs = elapsedSince(translateStartedAt),
+                )
+                autoTtsReader.speakBlocks(
+                    items = listOf(text to presentation.translation),
+                    settings = settings,
+                    loopMode = false,
                 )
             }
             withContext(Dispatchers.Main) {

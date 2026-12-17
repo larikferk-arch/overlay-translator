@@ -75,6 +75,7 @@ android {
     namespace = "com.arm.aichat"
     // 屏译 :app 用 35，AGP 8.7.3 不支持 36；compileSdk 跟随主工程。
     compileSdk = 35
+    ndkVersion = "26.1.10909125"
 
     // 不显式指定 ndkVersion：用 Android Studio 默认 NDK（当前机器 26.1.10909125）。
     // 上游 examples/llama.android 写的 29.0.13113456 通过 sdkmanager 装不到（公开列表最高 27.2），

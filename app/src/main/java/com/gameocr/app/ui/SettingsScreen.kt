@@ -579,6 +579,12 @@ fun SettingsScreen(
         mutableStateOf<List<String>>(emptyList())
     }
     var textSize by remember { mutableStateOf(14f) }
+    var overlayFontScale by remember {
+        mutableStateOf(com.gameocr.app.data.DEFAULT_OVERLAY_FONT_SCALE)
+    }
+    var overlayBoxScale by remember {
+        mutableStateOf(com.gameocr.app.data.DEFAULT_OVERLAY_BOX_SCALE)
+    }
     var overlayTextStyle by remember { mutableStateOf(OverlayTextStyle()) }
     var alpha by remember { mutableStateOf(0.85f) }
     var overlayFontFileName by remember { mutableStateOf("") }
@@ -616,6 +622,11 @@ fun SettingsScreen(
     var retryFailedTranslation by remember { mutableStateOf(false) }
     var ttsEnabled by remember { mutableStateOf(false) }
     var ttsProvider by remember { mutableStateOf(TtsProvider.SYSTEM) }
+    var ttsReadTarget by remember {
+        mutableStateOf(com.gameocr.app.data.TtsReadTarget.TRANSLATION)
+    }
+    var ttsBlockedWords by remember { mutableStateOf("") }
+    var ttsBubbleDelaySec by remember { mutableStateOf(0f) }
     var ttsVoice by remember { mutableStateOf("") }
     var systemTtsVoices by remember { mutableStateOf<List<SystemTtsVoiceOption>>(emptyList()) }
     var systemTtsVoicesLoading by remember { mutableStateOf(false) }
@@ -1132,7 +1143,9 @@ fun SettingsScreen(
         preUpscale = s.preprocess.upscale2x
         preInvert = s.preprocess.invert
         preBinarize = s.preprocess.binarize
-        textSize = s.overlayTextSizeSp.toFloat()
+        overlayFontScale = s.overlayFontScale
+        overlayBoxScale = s.overlayBoxScale
+        textSize = com.gameocr.app.data.overlayTranslationFontSizeSp(s.overlayFontScale).toFloat()
         overlayTextStyle = s.overlayTextStyle.normalized()
         alpha = s.overlayAlpha
         overlayFontFileName = s.overlayFontFileName
@@ -1502,7 +1515,9 @@ fun SettingsScreen(
         ocrRedBoxModeEnabled = ocrRedBoxModeEnabled,
         ocrRedBoxShowSourceText = ocrRedBoxShowSourceText,
         ocrRedBoxShowTranslation = ocrRedBoxShowTranslation,
-        overlayTextSizeSp = textSize.toInt(),
+        overlayTextSizeSp = com.gameocr.app.data.overlayTranslationFontSizeSp(overlayFontScale),
+        overlayFontScale = overlayFontScale,
+        overlayBoxScale = overlayBoxScale,
         overlayTextStyle = overlayTextStyle.normalized(),
         overlayAlpha = alpha,
         overlayFonts = overlayFontEntries,
@@ -1510,6 +1525,9 @@ fun SettingsScreen(
         retryFailedTranslation = retryFailedTranslation,
         ttsEnabled = ttsEnabled,
         ttsProvider = ttsProvider,
+        ttsReadTarget = ttsReadTarget,
+        ttsBlockedWords = ttsBlockedWords,
+        ttsBubbleDelayMs = (ttsBubbleDelaySec * 1000f).roundToInt(),
         ttsVoice = ttsVoice,
         ttsEmotion = ttsEmotion,
         ttsSpeed = ttsSpeed,
@@ -1769,6 +1787,9 @@ fun SettingsScreen(
             retryFailedTranslation = retryFailedTranslation,
             ttsEnabled = ttsEnabled,
             ttsProvider = ttsProvider,
+            ttsReadTarget = ttsReadTarget,
+            ttsBlockedWords = ttsBlockedWords,
+            ttsBubbleDelayMs = (ttsBubbleDelaySec * 1000f).roundToInt(),
             ttsVoice = ttsVoice,
             ttsEmotion = ttsEmotion,
             ttsSpeed = ttsSpeed,
@@ -2918,7 +2939,9 @@ fun SettingsScreen(
             niuTransAppId = s.niuTransAppId
             niuTransTermLibraryId = s.niuTransTermLibraryId
             niuTransMemoryLibraryId = s.niuTransMemoryLibraryId
-            textSize = s.overlayTextSizeSp.toFloat()
+            overlayFontScale = s.overlayFontScale
+            overlayBoxScale = s.overlayBoxScale
+            textSize = com.gameocr.app.data.overlayTranslationFontSizeSp(s.overlayFontScale).toFloat()
             overlayTextStyle = s.overlayTextStyle.normalized()
             alpha = s.overlayAlpha
             overlayFontFileName = s.overlayFontFileName
@@ -2948,6 +2971,9 @@ fun SettingsScreen(
             retryFailedTranslation = s.retryFailedTranslation
             ttsEnabled = s.ttsEnabled
             ttsProvider = s.ttsProvider
+            ttsReadTarget = s.ttsReadTarget
+            ttsBlockedWords = s.ttsBlockedWords
+            ttsBubbleDelaySec = s.ttsBubbleDelayMs / 1000f
             ttsVoice = s.ttsVoice
             ttsEmotion = s.ttsEmotion
             ttsSpeed = s.ttsSpeed
@@ -3306,14 +3332,30 @@ fun SettingsScreen(
 
             SettingsSearchTarget(searchTargetRegistry, *SEARCH_TARGET_OVERLAY_TEXT) {
                 Text(
-                    stringResource(R.string.settings_textsize_label_format, textSize.toInt()),
+                    stringResource(R.string.settings_overlay_font_scale_label, overlayFontScale),
                     style = MaterialTheme.typography.labelLarge,
                 )
                 Slider(
-                    value = textSize,
-                    onValueChange = { textSize = it },
-                    valueRange = 10f..28f,
-                    steps = 17,
+                    value = overlayFontScale.toFloat(),
+                    onValueChange = {
+                        overlayFontScale = it.roundToInt()
+                            .coerceIn(1, 100)
+                        textSize = com.gameocr.app.data.overlayTranslationFontSizeSp(overlayFontScale).toFloat()
+                    },
+                    valueRange = 1f..100f,
+                    steps = 98,
+                )
+                Text(
+                    stringResource(R.string.settings_overlay_box_scale_label, overlayBoxScale),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Slider(
+                    value = overlayBoxScale.toFloat(),
+                    onValueChange = {
+                        overlayBoxScale = it.roundToInt().coerceIn(1, 100)
+                    },
+                    valueRange = 1f..100f,
+                    steps = 98,
                 )
                 Text(
                     stringResource(R.string.settings_overlay_font_label),
@@ -4780,6 +4822,12 @@ fun SettingsScreen(
                         TtsSettings(
                             enabled = ttsEnabled,
                             onEnabledChange = { ttsEnabled = it },
+                            readTarget = ttsReadTarget,
+                            onReadTargetChange = { ttsReadTarget = it },
+                            blockedWords = ttsBlockedWords,
+                            onBlockedWordsChange = { ttsBlockedWords = it },
+                            bubbleDelaySeconds = ttsBubbleDelaySec,
+                            onBubbleDelaySecondsChange = { ttsBubbleDelaySec = it },
                             provider = ttsProvider,
                             onProviderChange = { nextProvider ->
                                 if (shouldResetTtsTestFeedback(ttsProvider, nextProvider)) {
@@ -6900,6 +6948,12 @@ private fun ttsProviderLabelRes(provider: TtsProvider): Int = when (provider) {
 private fun TtsSettings(
     enabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
+    readTarget: com.gameocr.app.data.TtsReadTarget,
+    onReadTargetChange: (com.gameocr.app.data.TtsReadTarget) -> Unit,
+    blockedWords: String,
+    onBlockedWordsChange: (String) -> Unit,
+    bubbleDelaySeconds: Float,
+    onBubbleDelaySecondsChange: (Float) -> Unit,
     provider: TtsProvider,
     onProviderChange: (TtsProvider) -> Unit,
     voice: String,
@@ -6998,6 +7052,48 @@ private fun TtsSettings(
         )
         if (!enabled) return@Column
         val context = LocalContext.current
+        Text(
+            stringResource(R.string.settings_tts_read_target_label),
+            style = MaterialTheme.typography.labelLarge,
+        )
+        SettingsChoiceRow(Modifier.fillMaxWidth()) {
+            SettingsChoiceButton(
+                selected = readTarget == com.gameocr.app.data.TtsReadTarget.TRANSLATION,
+                onClick = { onReadTargetChange(com.gameocr.app.data.TtsReadTarget.TRANSLATION) },
+                label = { Text(stringResource(R.string.settings_tts_read_translation)) },
+            )
+            SettingsChoiceButton(
+                selected = readTarget == com.gameocr.app.data.TtsReadTarget.SOURCE,
+                onClick = { onReadTargetChange(com.gameocr.app.data.TtsReadTarget.SOURCE) },
+                label = { Text(stringResource(R.string.settings_tts_read_source)) },
+            )
+        }
+        Text(
+            stringResource(R.string.settings_tts_blocked_words_label),
+            style = MaterialTheme.typography.labelLarge,
+        )
+        OutlinedTextField(
+            value = blockedWords,
+            onValueChange = onBlockedWordsChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text(stringResource(R.string.settings_tts_blocked_words_hint)) },
+        )
+        Text(
+            stringResource(
+                R.string.settings_tts_bubble_delay_label,
+                String.format(java.util.Locale.US, "%.1f", bubbleDelaySeconds),
+            ),
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Slider(
+            value = bubbleDelaySeconds,
+            onValueChange = {
+                onBubbleDelaySecondsChange((it * 2f).roundToInt() / 2f)
+            },
+            valueRange = 0f..10f,
+            steps = 19,
+        )
         val mimoVoiceSampleLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocument()
         ) { uri ->
@@ -10628,6 +10724,7 @@ private data class AppLanguageOption(
 )
 
 private val APP_LANGUAGE_OPTIONS: List<AppLanguageOption> = listOf(
+    AppLanguageOption("pt-BR", R.string.settings_app_lang_pt),
     AppLanguageOption("", R.string.settings_app_lang_follow_system),
     AppLanguageOption("zh-CN", R.string.settings_app_lang_zh),
     AppLanguageOption("en", R.string.settings_app_lang_en),

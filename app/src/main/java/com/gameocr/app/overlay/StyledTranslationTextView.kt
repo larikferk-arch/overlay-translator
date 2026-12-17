@@ -50,6 +50,16 @@ class StyledTranslationTextView(context: Context) : TextView(context) {
     internal var reflowOcrParagraph: Boolean = false
     internal var adaptiveTextFitEnabled: Boolean = false
     internal var adaptiveBoundsConstrained: Boolean = false
+    /** Always shrink text down to fit inside this view, even outside adaptive bubble mode. */
+    internal var strictBoundsFitEnabled: Boolean = false
+    /** Upper bound in px so the 1..100 font scale also caps adaptive bubbles. */
+    internal var adaptiveMaxTextSizePx: Int = 0
+    private var lastStrictFitSizePx: Int = -1
+
+    init {
+        setHorizontallyScrolling(false)
+        includeFontPadding = false
+    }
     private var sourceGlyphHeightPx = 0f
     private var sourceLineBudget = 1
     private var adaptiveGlyphRange: TranslationGlyphSizeRange? = null
@@ -93,9 +103,13 @@ class StyledTranslationTextView(context: Context) : TextView(context) {
     }
 
     private fun updateAdaptiveGlyphRange(value: CharSequence) {
-        val range = measureTranslationGlyphRange(
+        val measured = measureTranslationGlyphRange(
             paint, value, sourceGlyphHeightPx, adaptiveBoundsConstrained,
         ) ?: return
+        val range = if (adaptiveMaxTextSizePx > 0) {
+            val maxPx = adaptiveMaxTextSizePx.coerceAtLeast(1)
+            measured.copy(targetPx = measured.targetPx.coerceAtMost(maxPx), minPx = measured.minPx.coerceAtMost(maxPx))
+        } else measured
         val contentWidth = width - compoundPaddingLeft - compoundPaddingRight
         val maximum = if (!adaptiveBoundsConstrained && contentWidth > 0 && value.isNotEmpty()) {
             translationWrapLimitedMaxFontPx(range, sourceLineBudget) { candidate ->
@@ -116,8 +130,14 @@ class StyledTranslationTextView(context: Context) : TextView(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        if (!adaptiveTextFitEnabled) return
-        val range = adaptiveGlyphRange ?: return
+        if (!adaptiveTextFitEnabled) {
+            fitStrictBoundsIfNeeded(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+        val range = adaptiveGlyphRange ?: run {
+            fitStrictBoundsIfNeeded(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
         val contentWidth = measuredWidth - compoundPaddingLeft - compoundPaddingRight
         val contentHeight = measuredHeight - compoundPaddingTop - compoundPaddingBottom
         if (contentWidth <= 0 || contentHeight <= 0) return
@@ -145,7 +165,43 @@ class StyledTranslationTextView(context: Context) : TextView(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        clipBounds = android.graphics.Rect(0, 0, w, h)
         if (sourceGlyphHeightPx > 0f && w != oldw) updateAdaptiveGlyphRange(text)
+    }
+
+    /** Shrinks the font until every glyph fits inside the measured bubble without leaking out. */
+    private fun fitStrictBoundsIfNeeded(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (!strictBoundsFitEnabled || text.isNullOrEmpty()) return
+        val contentWidth = measuredWidth - compoundPaddingLeft - compoundPaddingRight
+        val contentHeight = measuredHeight - compoundPaddingTop - compoundPaddingBottom
+        if (contentWidth <= 0 || contentHeight <= 0) return
+        fun layoutFor(sizePx: Int): StaticLayout {
+            val probe = TextPaint(paint).apply { textSize = sizePx.toFloat() }
+            return StaticLayout.Builder.obtain(text, 0, text.length, probe, contentWidth)
+                .setIncludePad(includeFontPadding)
+                .setLineSpacing(lineSpacingExtra, lineSpacingMultiplier)
+                .setBreakStrategy(breakStrategy)
+                .setHyphenationFrequency(hyphenationFrequency)
+                .build()
+        }
+        fun fits(sizePx: Int): Boolean {
+            val candidate = layoutFor(sizePx)
+            return candidate.height <= contentHeight &&
+                candidate.lineCount.coerceAtMost(maxLines.coerceAtLeast(1)) == candidate.lineCount &&
+                (0 until candidate.lineCount).all { candidate.getLineWidth(it) <= contentWidth }
+        }
+        val currentPx = textSize.toInt().coerceAtLeast(1)
+        if (fits(currentPx)) {
+            lastStrictFitSizePx = currentPx
+            return
+        }
+        val minPx = 4
+        val fit = adaptiveLargestFittingTextSizePx(minPx, currentPx) { fits(it) }
+        if (fit.sizePx != lastStrictFitSizePx || textSize != fit.sizePx.toFloat()) {
+            lastStrictFitSizePx = fit.sizePx
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, fit.sizePx.toFloat())
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
     }
     internal var adaptiveTextLayoutPhase: AdaptiveTextLayoutPhase = AdaptiveTextLayoutPhase.FINAL
         set(value) {
@@ -198,7 +254,10 @@ class StyledTranslationTextView(context: Context) : TextView(context) {
     override fun draw(canvas: Canvas) {
         (background as? AdaptiveEraseDrawable)?.renderOffsetYPx = adaptiveBackgroundOffsetYPx
         (background as? AdaptiveEraseDrawable)?.renderOffsetXPx = adaptiveBackgroundOffsetXPx
+        canvas.save()
+        canvas.clipRect(0, 0, width, height)
         super.draw(canvas)
+        canvas.restore()
     }
 
     private fun targetLayoutHeight(widthPx: Int): Int {
